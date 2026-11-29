@@ -14,11 +14,13 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 # Taps the node whose text or content-desc is $1, scrolling down when a lazy list has not
 # composed it yet.
 tap() {
-  local point attempt
+  local point attempt snapshot
+  # UI labels may contain slashes (e.g. "语言 / Language"); never use them as paths.
+  snapshot="$OUT/ui-latest.xml"
   for attempt in 1 2 3 4 5; do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-    adb pull /sdcard/ui.xml "$OUT/ui-$1.xml" > /dev/null
-    if point=$(python3 "$HERE/ui_tap.py" "$OUT/ui-$1.xml" "$1" 2> /dev/null); then
+    adb pull /sdcard/ui.xml "$snapshot" > /dev/null
+    if point=$(python3 "$HERE/ui_tap.py" "$snapshot" "$1" 2> /dev/null); then
       adb shell input tap $point
       sleep 2
       return
