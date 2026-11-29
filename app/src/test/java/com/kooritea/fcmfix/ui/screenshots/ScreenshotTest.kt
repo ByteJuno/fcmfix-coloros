@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.Modifier
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.kooritea.fcmfix.ui.AppDetailContent
@@ -15,6 +19,7 @@ import com.kooritea.fcmfix.ui.Tab
 import com.kooritea.fcmfix.ui.appItems
 import com.kooritea.fcmfix.ui.theme.FcmFixTheme
 import org.junit.Test
+import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -29,12 +34,25 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "zh-rCN-w412dp-h892dp-xxhdpi")
 class ScreenshotTest {
+    @get:Rule
+    val compose = createComposeRule()
+    private val scene = mutableStateOf<Pair<String, @Composable () -> Unit>?>(null)
+    private var installed = false
+    private var prefix = ""
     private fun capture(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
-        captureRoboImage("build/outputs/roborazzi/$name${if (dark) "_dark" else ""}.png") {
-            Samples.Provide {
-                FcmFixTheme(darkTheme = dark, dynamicColor = false, content = content)
+        if (!installed) {
+            compose.setContent {
+                scene.value?.let { (id, screen) -> key(id) { screen() } }
             }
+            installed = true
         }
+        val id = "$prefix$name${if (dark) "_dark" else ""}"
+        compose.runOnIdle {
+            scene.value = id to { Samples.Provide { FcmFixTheme(darkTheme = dark, dynamicColor = false, content = content) } }
+        }
+        // Compose's test clock knows about infinite animations such as the loading spinner.
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$id.png")
     }
 
     private fun screens(dark: Boolean) {
@@ -64,6 +82,22 @@ class ScreenshotTest {
         RuntimeEnvironment.setFontScale(1.3f)
         capture("10_status_font130") { FcmFixScreen(Samples.problems(), AppActions.None) }
         capture("11_apps_font130") { FcmFixScreen(Samples.problems(), AppActions.None, startTab = Tab.APPS) }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-xxhdpi")
+    fun english() {
+        prefix = "en_"
+        screens(dark = false)
+        screens(dark = true)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-xhdpi")
+    fun englishSmallScreenLargeFont() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        prefix = "en_small_font150_"
+        screens(dark = false)
     }
 
     @Composable

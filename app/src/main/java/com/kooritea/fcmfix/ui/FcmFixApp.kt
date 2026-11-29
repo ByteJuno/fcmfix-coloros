@@ -55,6 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import com.kooritea.fcmfix.ui.model.ReportLanguage
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -119,6 +122,9 @@ interface AppActions {
 
 @Composable
 fun FcmFixApp(viewModel: MainViewModel) {
+    val locale = LocalConfiguration.current.locales[0]
+    val language = remember(locale) { ReportLanguage(locale) }
+    LaunchedEffect(locale) { viewModel.onLanguageChanged(locale.toLanguageTag()) }
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val config by viewModel.config.collectAsStateWithLifecycle()
     val apps by viewModel.apps.collectAsStateWithLifecycle()
@@ -140,24 +146,27 @@ fun FcmFixApp(viewModel: MainViewModel) {
     }
 
     val state = AppUiState(connection, config, apps, report, refreshing, scanning, viewModel.versionName)
-    CompositionLocalProvider(LocalIconSource provides viewModel.icons) {
+    CompositionLocalProvider(
+        LocalIconSource provides viewModel.icons,
+        LocalRelativeTime provides { language.relativeTime(it) },
+    ) {
         FcmFixScreen(state, viewModel, snackbar)
     }
 
     configError?.let { error ->
         AlertDialog(
             onDismissRequest = viewModel::dismissConfigError,
-            title = { Text("更新配置文件失败") },
+            title = { Text(stringResource(R.string.config_error)) },
             text = { Text(error) },
-            confirmButton = { TextButton(onClick = viewModel::dismissConfigError) { Text("确定") } },
+            confirmButton = { TextButton(onClick = viewModel::dismissConfigError) { Text(stringResource(R.string.ok)) } },
         )
     }
     if (appListUnreadable) {
         AlertDialog(
             onDismissRequest = viewModel::dismissAppListUnreadable,
-            title = { Text("无法读取应用列表") },
-            text = { Text("请在系统设置中允许 FCMFix 读取应用列表，然后重新打开。") },
-            confirmButton = { TextButton(onClick = viewModel::dismissAppListUnreadable) { Text("确定") } },
+            title = { Text(stringResource(R.string.apps_unreadable)) },
+            text = { Text(stringResource(R.string.apps_permission_hint)) },
+            confirmButton = { TextButton(onClick = viewModel::dismissAppListUnreadable) { Text(stringResource(R.string.ok)) } },
         )
     }
     ExportDialogs(export, viewModel)
@@ -173,15 +182,15 @@ private fun ExportDialogs(export: ExportState, viewModel: MainViewModel) {
         ExportState.Idle -> Unit
         is ExportState.ChooseApp -> AlertDialog(
             onDismissRequest = viewModel::dismissExport,
-            title = { Text("选择收不到通知的应用") },
+            title = { Text(stringResource(R.string.export_choose_app)) },
             text = {
                 LazyColumn {
-                    item { ChoiceRow("不指定应用") { viewModel.export(null) } }
+                    item { ChoiceRow(stringResource(R.string.export_no_app)) { viewModel.export(null) } }
                     items(export.apps) { (packageName, label) -> ChoiceRow(label) { viewModel.export(packageName) } }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text("取消") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.cancel)) } },
         )
         ExportState.Running -> AlertDialog(
             onDismissRequest = {},
@@ -189,36 +198,36 @@ private fun ExportDialogs(export: ExportState, viewModel: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(28.dp))
                     Spacer(Modifier.width(16.dp))
-                    Text("正在生成报告，需要授予 Root 权限…")
+                    Text(stringResource(R.string.export_running))
                 }
             },
             confirmButton = {},
         )
         is ExportState.Failed -> AlertDialog(
             onDismissRequest = viewModel::dismissExport,
-            title = { Text("导出失败") },
-            text = { Text(export.message + "\n\n导出完整报告需要 Root。没有 Root 时，可以先用“复制结果”反馈自查内容。") },
-            confirmButton = { TextButton(onClick = viewModel::dismissExport) { Text("确定") } },
+            title = { Text(stringResource(R.string.export_failed)) },
+            text = { Text(export.message + "\n\n" + stringResource(R.string.export_root_hint)) },
+            confirmButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.ok)) } },
         )
         is ExportState.Done -> AlertDialog(
             onDismissRequest = viewModel::dismissExport,
-            title = { Text("报告已生成") },
+            title = { Text(stringResource(R.string.export_done)) },
             text = {
-                Text("报告大小 ${maxOf(1, export.file.length() / 1024)} KB。报告包含已安装应用的包名，公开发布前可以自行打码。")
+                Text(stringResource(R.string.export_size, maxOf(1, export.file.length() / 1024)))
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
                         viewModel.dismissExport()
                         save.launch(export.file.name)
-                    }) { Text("保存到文件") }
+                    }) { Text(stringResource(R.string.save_file)) }
                     TextButton(onClick = {
                         viewModel.dismissExport()
                         shareReport(context, export.file)
-                    }) { Text("分享") }
+                    }) { Text(stringResource(R.string.share)) }
                 }
             },
-            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text("关闭") } },
+            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.close)) } },
         )
     }
 }
@@ -238,7 +247,7 @@ private fun shareReport(context: Context, report: File) {
         .setType("text/plain")
         .putExtra(Intent.EXTRA_STREAM, uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "分享报告"))
+    context.startActivity(Intent.createChooser(send, context.getString(R.string.share_report)))
 }
 
 /** The three tabs and the settings page; the start arguments let screenshot tests open any of them. */
@@ -255,7 +264,9 @@ fun FcmFixScreen(
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val nav = remember(actions, context) {
+    val copyLabel = stringResource(R.string.self_check)
+    val copiedMessage = stringResource(R.string.copied)
+    val nav = remember(actions, context, copyLabel, copiedMessage) {
         Navigation(
             context = context,
             actions = actions,
@@ -265,8 +276,8 @@ fun FcmFixScreen(
                 val text = actions.copyText()
                 if (text != null) {
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
-                    clipboard.setPrimaryClip(ClipData.newPlainText("FCMFix 自查", text))
-                    scope.launch { snackbar.showSnackbar("已复制") }
+                    clipboard.setPrimaryClip(ClipData.newPlainText(copyLabel, text))
+                    scope.launch { snackbar.showSnackbar(copiedMessage) }
                 }
             },
         )
@@ -294,7 +305,7 @@ fun FcmFixScreen(
                             contentDescription = null,
                         )
                     },
-                    label = { Text("状态") },
+                    label = { Text(stringResource(R.string.tab_status)) },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.APPS,
@@ -304,13 +315,13 @@ fun FcmFixScreen(
                             Icon(painterResource(R.drawable.ic_nav_apps), contentDescription = null)
                         }
                     },
-                    label = { Text("应用") },
+                    label = { Text(stringResource(R.string.tab_apps)) },
                 )
                 NavigationBarItem(
                     selected = tab == Tab.TIMELINE,
                     onClick = { tab = Tab.TIMELINE },
                     icon = { Icon(painterResource(R.drawable.ic_nav_timeline), contentDescription = null) },
-                    label = { Text("时间线") },
+                    label = { Text(stringResource(R.string.tab_timeline)) },
                 )
             }
         },
@@ -346,17 +357,17 @@ class Navigation(
                 Intent(Intent.ACTION_VIEW).setComponent(
                     ComponentName("com.google.android.gms", "com.google.android.gms.gcm.GcmDiagnostics"),
                 ),
-                "无法打开 FCM Diagnostics",
+                context.getString(R.string.diagnostics_unavailable),
             )
         }
     }
 
     fun openAppSettings(packageName: String) = start(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
-        "无法打开应用设置",
+        context.getString(R.string.app_settings_unavailable),
     )
 
-    fun openUrl(url: String) = start(Intent(Intent.ACTION_VIEW, url.toUri()), "无法打开链接")
+    fun openUrl(url: String) = start(Intent(Intent.ACTION_VIEW, url.toUri()), context.getString(R.string.link_unavailable))
 
     private fun start(intent: Intent, failure: String) {
         try {

@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -50,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -60,6 +64,7 @@ import com.kooritea.fcmfix.ui.data.InstalledApp
 import com.kooritea.fcmfix.ui.data.ModuleConnection
 import com.kooritea.fcmfix.ui.model.AppCheck
 import com.kooritea.fcmfix.ui.model.AppVerdict
+import com.kooritea.fcmfix.ui.model.ReportLanguage
 import com.kooritea.fcmfix.ui.theme.levelColor
 import com.kooritea.fcmfix.util.SelfCheck.Level
 import java.util.Locale
@@ -72,8 +77,9 @@ data class AppItem(
     val auto: Boolean,
     /** Only for allowed apps system_server already reported. */
     val check: AppCheck?,
+    val language: ReportLanguage = ReportLanguage(Locale.SIMPLIFIED_CHINESE),
 ) {
-    val verdict: AppVerdict? = check?.let { AppVerdict.of(it) }
+    val verdict: AppVerdict? = check?.let { AppVerdict.of(it, language) }
     val attention: Boolean get() = allowed && verdict?.attention == true
 }
 
@@ -87,12 +93,13 @@ fun appItems(state: AppUiState): List<AppItem> {
             app, allowed,
             auto = config?.allowsAutomatically(app.packageName, app.includeFcm) == true,
             check = if (allowed) checks[app.packageName] else null,
+            language = state.report?.language ?: ReportLanguage(Locale.getDefault()),
         )
     }
 }
 
-enum class AppFilter(val label: String) {
-    ALL("全部"), FCM("包含 FCM"), ALLOWED("已放行"), ATTENTION("需要注意");
+enum class AppFilter(val labelRes: Int) {
+    ALL(R.string.filter_all), FCM(R.string.filter_fcm), ALLOWED(R.string.filter_allowed), ATTENTION(R.string.filter_attention);
 
     fun matches(item: AppItem): Boolean = when (this) {
         ALL -> true
@@ -110,7 +117,7 @@ fun AppItem.matches(query: String): Boolean {
 
 /** "5 分钟前收到推送". */
 @Composable
-fun pushText(lastPush: Long): String = LocalRelativeTime.current(lastPush) + "收到推送"
+fun pushText(lastPush: Long): String = stringResource(R.string.push_received, LocalRelativeTime.current(lastPush))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -135,7 +142,7 @@ fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: M
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    placeholder = { Text("搜索应用名称或包名") },
+                    placeholder = { Text(stringResource(R.string.search_hint)) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     colors = TextFieldDefaults.colors(
@@ -146,7 +153,7 @@ fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: M
                     ),
                 )
             } else {
-                Text("应用")
+                Text(stringResource(R.string.tab_apps))
             }
         },
         modifier = modifier,
@@ -156,17 +163,17 @@ fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: M
                 IconButton(onClick = {
                     searching = false
                     query = ""
-                }) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "关闭搜索") }
+                }) { Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.search_close)) }
             }
         },
         actions = {
             if (searching) {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) { Icon(painterResource(R.drawable.ic_close), contentDescription = "清除") }
+                    IconButton(onClick = { query = "" }) { Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.search_clear)) }
                 }
             } else {
-                IconButton(onClick = { searching = true }) { Icon(painterResource(R.drawable.ic_search), contentDescription = "搜索") }
-                IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = "设置") }
+                IconButton(onClick = { searching = true }) { Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.search)) }
+                IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings)) }
             }
         },
     ) { padding ->
@@ -186,6 +193,9 @@ fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: M
                 item {
                     FilterRow(filter, items) { filter = it }
                 }
+                if (state.apps != null && shown.isNotEmpty()) {
+                    item { NoteText(stringResource(R.string.apps_count, shown.size, items.size)) }
+                }
                 when {
                     state.apps == null -> item {
                         Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
@@ -194,7 +204,7 @@ fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: M
                     }
                     shown.isEmpty() -> item {
                         Text(
-                            if (filter == AppFilter.ATTENTION && query.isBlank()) "放行的应用都没有问题" else "没有匹配的应用",
+                            if (filter == AppFilter.ATTENTION && query.isBlank()) stringResource(R.string.apps_no_problems) else stringResource(R.string.apps_no_matches),
                             Modifier.fillMaxWidth().padding(48.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -223,8 +233,8 @@ private fun AutoAllowCard(checked: Boolean, enabled: Boolean, onChange: (Boolean
         ListItem(
             modifier = Modifier.clickable(enabled = enabled) { onChange(!checked) },
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = { Text("自动放行包含 FCM 的应用", fontWeight = FontWeight.Medium) },
-            supportingContent = { Text("新安装的应用也会自动放行；在列表中关闭的应用会被排除") },
+            headlineContent = { Text(stringResource(R.string.auto_allow_title), fontWeight = FontWeight.Medium) },
+            supportingContent = { Text(stringResource(R.string.auto_allow_hint)) },
             trailingContent = { Switch(checked = checked, onCheckedChange = onChange, enabled = enabled) },
         )
     }
@@ -238,11 +248,11 @@ private fun FilterRow(selected: AppFilter, items: List<AppItem>, onSelect: (AppF
     ) {
         for (filter in AppFilter.entries) {
             val count = items.count { filter.matches(it) }
-            if (filter == AppFilter.ATTENTION && count == 0) continue
+            if (filter == AppFilter.ATTENTION && count == 0 && filter != selected) continue
             FilterChip(
                 selected = filter == selected,
                 onClick = { onSelect(filter) },
-                label = { Text(if (items.isEmpty()) filter.label else "${filter.label} $count") },
+                label = { Text(if (items.isEmpty()) stringResource(filter.labelRes) else "${stringResource(filter.labelRes)} $count") },
             )
         }
     }
@@ -304,6 +314,7 @@ fun AppDetailSheet(item: AppItem, state: AppUiState, actions: AppActions, nav: N
 }
 
 /** The sheet's content, apart so screenshot tests can render it without a window. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppDetailContent(
     item: AppItem,
@@ -323,12 +334,12 @@ fun AppDetailContent(
                 Text(item.app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (item.app.includeFcm || item.auto) {
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (item.app.includeFcm) {
-                            Pill("包含 FCM", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+                            Pill(stringResource(R.string.filter_fcm), MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
                         }
                         if (item.auto) {
-                            Pill("自动放行", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+                            Pill(stringResource(R.string.auto_allowed), MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
                         }
                     }
                 }
@@ -339,7 +350,7 @@ fun AppDetailContent(
             ListItem(
                 modifier = Modifier.clickable(enabled = editable) { onToggle(!item.allowed) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text("放行", fontWeight = FontWeight.Medium) },
+                headlineContent = { Text(stringResource(R.string.allow), fontWeight = FontWeight.Medium) },
                 supportingContent = { Text(allowSummary(item)) },
                 trailingContent = { Switch(checked = item.allowed, onCheckedChange = onToggle, enabled = editable) },
             )
@@ -347,62 +358,64 @@ fun AppDetailContent(
         val check = item.check
         val verdict = item.verdict
         if (check != null && verdict != null) {
-            SectionHeader("开机以来")
+            SectionHeader(stringResource(R.string.since_boot))
             GroupCard {
-                DetailRow(verdict.notify.level, "通知", verdict.notify.text, verdict.notify.hint)
+                DetailRow(verdict.notify.level, stringResource(R.string.notifications), verdict.notify.text, verdict.notify.hint)
                 verdict.bucket?.let {
                     RowDivider()
-                    DetailRow(it.level, "待机分组", it.text.removePrefix("待机分组："), it.hint)
+                    DetailRow(it.level, stringResource(R.string.standby_bucket), it.text.substringAfter(item.language.text("待机分组：", "Standby bucket: ")), it.hint)
                 }
                 RowDivider()
                 DetailRow(
-                    if (check.lastPush > 0) Level.OK else Level.INFO, "推送",
-                    if (check.lastPush == 0L) "还没有收到推送" else pushText(check.lastPush) + " · 共 ${check.pushCount} 次",
+                    if (check.lastPush > 0) Level.OK else Level.INFO, stringResource(R.string.push),
+                    if (check.lastPush == 0L) stringResource(R.string.push_none) else stringResource(R.string.push_count, pushText(check.lastPush), check.pushCount),
                     null,
                 )
                 RowDivider()
                 DetailRow(
-                    Level.INFO, "进程",
+                    Level.INFO, stringResource(R.string.process),
                     when {
-                        check.running -> "运行中"
-                        check.stopped -> "已停止，推送时由模块拉起"
-                        else -> "未运行"
+                        check.running -> stringResource(R.string.process_running)
+                        check.stopped -> stringResource(R.string.process_stopped)
+                        else -> stringResource(R.string.process_not_running)
                     },
                     null,
                 )
             }
-            NoteText("“收到推送”表示 GMS 已把消息交给该应用。收到了推送却没有弹出通知，问题通常在应用自己的通知设置或应用本身")
+            NoteText(stringResource(R.string.push_explanation))
         } else {
             NoteText(
-                if (item.allowed) "系统框架还没有报告这个应用，稍后刷新“状态”再看" else "放行后，这里会显示通知状态和推送记录",
+                if (item.allowed) stringResource(R.string.app_waiting) else stringResource(R.string.app_allow_hint),
                 Modifier.padding(top = 8.dp),
             )
         }
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = onOpenSettings, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("应用设置")
+                Text(stringResource(R.string.app_settings))
             }
             if (item.allowed && exportable) {
-                FilledTonalButton(onClick = onExport, modifier = Modifier.weight(1f)) {
+                FilledTonalButton(onClick = onExport, modifier = Modifier.heightIn(min = 48.dp)) {
                     Icon(painterResource(R.drawable.ic_report), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("导出报告")
+                    Text(stringResource(R.string.export_report))
                 }
             }
         }
     }
 }
 
+@Composable
 private fun allowSummary(item: AppItem): String = when {
-    item.auto -> "由“自动放行包含 FCM 的应用”放行，关闭后会被排除"
-    item.allowed -> "收到推送时，模块会唤醒并放行这个应用"
-    item.app.includeFcm -> "放行后，收到推送时模块会唤醒这个应用"
-    else -> "没有检测到 FCM 组件，放行通常没有作用"
+    item.auto -> stringResource(R.string.allow_auto_hint)
+    item.allowed -> stringResource(R.string.allow_enabled_hint)
+    item.app.includeFcm -> stringResource(R.string.allow_fcm_hint)
+    else -> stringResource(R.string.allow_no_fcm_hint)
 }
 
 @Composable

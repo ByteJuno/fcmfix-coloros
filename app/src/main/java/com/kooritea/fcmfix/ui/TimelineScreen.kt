@@ -25,6 +25,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -46,11 +49,11 @@ import com.kooritea.fcmfix.ui.model.RowKind
 import com.kooritea.fcmfix.ui.theme.eventColor
 import com.kooritea.fcmfix.util.SelfCheck.EventKind
 
-enum class EventFilter(val label: String, val kinds: Set<EventKind>) {
-    FCM("FCM 连接", setOf(EventKind.FCM_UP, EventKind.FCM_RECONNECT, EventKind.FCM_DOWN)),
-    NETWORK("网络", setOf(EventKind.NETWORK)),
-    DEVICE("亮灭屏与 Doze", setOf(EventKind.SCREEN, EventKind.DOZE)),
-    PUSH("推送", setOf(EventKind.PUSH)),
+enum class EventFilter(val labelRes: Int, val kinds: Set<EventKind>) {
+    FCM(R.string.event_fcm, setOf(EventKind.FCM_UP, EventKind.FCM_RECONNECT, EventKind.FCM_DOWN)),
+    NETWORK(R.string.event_network, setOf(EventKind.NETWORK)),
+    DEVICE(R.string.event_device, setOf(EventKind.SCREEN, EventKind.DOZE)),
+    PUSH(R.string.push, setOf(EventKind.PUSH)),
 }
 
 data class TimelineDay(val label: String, val events: List<Row>)
@@ -93,12 +96,12 @@ fun TimelineTab(state: AppUiState, actions: AppActions, nav: Navigation, modifie
     val rows = state.report?.rows(Page.EVENTS).orEmpty()
     val timeline = remember(rows) { timeline(rows) }
     TabScaffold(
-        title = { Text("时间线") },
+        title = { Text(stringResource(R.string.tab_timeline)) },
         modifier = modifier,
         scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(),
         actions = {
-            IconButton(onClick = actions::refreshStatus) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = "刷新") }
-            IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = "设置") }
+            IconButton(onClick = actions::refreshStatus) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.refresh)) }
+            IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings)) }
         },
     ) { padding ->
         PullToRefreshBox(
@@ -118,7 +121,7 @@ fun TimelineTab(state: AppUiState, actions: AppActions, nav: Navigation, modifie
                             FilterChip(
                                 selected = shown,
                                 onClick = { hidden = if (shown) hidden + filter.name else hidden - filter.name },
-                                label = { Text(filter.label) },
+                                label = { Text(stringResource(filter.labelRes)) },
                             )
                         }
                     }
@@ -130,11 +133,19 @@ fun TimelineTab(state: AppUiState, actions: AppActions, nav: Navigation, modifie
                         }
                     }
                     rows.isEmpty() -> item {
-                        NoteText("系统框架没有响应，看不到时间线。请先在“状态”页处理模块问题：确认已勾选作用域，并在勾选后重启过手机")
+                        NoteText(stringResource(R.string.timeline_unavailable))
                     }
                     else -> {
                         timeline.intro.forEach { item { NoteText(it) } }
                         val kinds = EventFilter.entries.filter { it.name in hidden }.flatMap { it.kinds }.toSet()
+                        if (timeline.days.isNotEmpty() && timeline.days.all { day -> day.events.all { it.eventKind in kinds } }) {
+                            item {
+                                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(stringResource(R.string.timeline_empty_filter), style = MaterialTheme.typography.bodyLarge)
+                                    TextButton(onClick = { hidden = emptySet() }) { Text(stringResource(R.string.filter_reset)) }
+                                }
+                            }
+                        }
                         for (day in timeline.days) {
                             val events = day.events.filter { it.eventKind !in kinds }
                             if (events.isEmpty()) continue

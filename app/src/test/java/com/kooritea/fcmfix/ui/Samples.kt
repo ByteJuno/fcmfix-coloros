@@ -13,6 +13,8 @@ import com.kooritea.fcmfix.ui.model.ModuleInfo
 import com.kooritea.fcmfix.ui.model.ReportEnv
 import com.kooritea.fcmfix.ui.model.StatusReport
 import com.kooritea.fcmfix.ui.model.StatusSnapshot
+import com.kooritea.fcmfix.ui.model.ReportLanguage
+import org.robolectric.RuntimeEnvironment
 import com.kooritea.fcmfix.util.SelfCheck
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -23,9 +25,10 @@ object Samples {
     private const val MINUTE = 60_000L
 
     fun relativeTime(time: Long): String {
-        val minutes = (now - time) / MINUTE
-        return if (minutes < 60) "$minutes 分钟前" else "${minutes / 60} 小时前"
+        return language().relativeTime(time, now)
     }
+
+    private fun language() = ReportLanguage(RuntimeEnvironment.getApplication().resources.configuration.locales[0])
 
     @Composable
     fun Provide(content: @Composable () -> Unit) {
@@ -122,7 +125,7 @@ object Samples {
     private fun report(status: StatusSnapshot, module: ModuleInfo? = this.module) = StatusReport.build(
         ReportEnv(module, 36, "PLK110_17.0.0.105(CN01)", "13.2", LocalConfig(allowed.size, false), now, { name ->
             apps.firstOrNull { it.packageName == name }?.label ?: name
-        }, ::relativeTime),
+        }, ::relativeTime, language()),
         status,
     )
 

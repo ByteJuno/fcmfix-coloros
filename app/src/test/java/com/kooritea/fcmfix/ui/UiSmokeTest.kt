@@ -97,6 +97,7 @@ class UiSmokeTest {
         show(Samples.healthy(), tab = Tab.APPS, actions = actions)
         scrollTo("WhatsApp")
         compose.onNode(isToggleable() and hasAnyAncestor(hasText("WhatsApp", substring = true))).performClick()
+        scrollTo("自动放行包含 FCM 的应用")
         compose.onNodeWithText("自动放行包含 FCM 的应用").performClick()
         assertEquals(listOf("allow com.whatsapp true", "auto true"), actions.calls)
         compose.onNodeWithContentDescription("搜索").performClick()
@@ -131,8 +132,53 @@ class UiSmokeTest {
     fun settingsConfirmsAllowAll() {
         val actions = Recorder()
         show(Samples.healthy(), settings = true, actions = actions)
+        scrollTo("放行所有包含 FCM 的应用")
         compose.onNodeWithText("放行所有包含 FCM 的应用").performClick()
         compose.onNodeWithText("放行").performClick()
         assertEquals(listOf("allowAll"), actions.calls)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-xhdpi")
+    fun englishStatusAndTimelineKeepTheSameActions() {
+        val actions = Recorder()
+        show(Samples.problems(), actions = actions)
+        compose.onNodeWithText("5 issues need attention").assertIsDisplayed()
+        scrollTo("Scope")
+        compose.onNodeWithText("Scope").performClick()
+        assertEquals(listOf("scope [com.oplus.battery]"), actions.calls)
+        compose.onAllNodesWithText("Timeline").onFirst().performClick()
+        scrollTo("Push → org.telegram.messenger")
+        compose.onNodeWithText("Push → org.telegram.messenger").assertIsDisplayed()
+        scrollTo("Push")
+        compose.onNodeWithText("Push").performClick()
+        compose.onAllNodesWithText("Push → org.telegram.messenger").assertCountEquals(0)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-xhdpi")
+    fun englishAppSearchAndLanguagePicker() {
+        show(Samples.healthy(), tab = Tab.APPS)
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("telegram")
+        compose.onNodeWithText("Telegram").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close search").performClick()
+        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Language").performClick()
+        compose.onNodeWithText("English").assertIsDisplayed()
+        compose.onNodeWithText("简体中文").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+    }
+
+    @Test
+    fun systemDetailsExpandWithoutChangingTheReport() {
+        val state = Samples.healthy()
+        show(state)
+        scrollTo("展开")
+        compose.onAllNodesWithText("版本与系统设置").assertCountEquals(0)
+        compose.onNodeWithText("展开").performClick()
+        scrollTo("版本与系统设置")
+        compose.onNodeWithText("版本与系统设置").assertIsDisplayed()
+        org.junit.Assert.assertTrue(state.report!!.toText().contains("display=PLK110"))
     }
 }

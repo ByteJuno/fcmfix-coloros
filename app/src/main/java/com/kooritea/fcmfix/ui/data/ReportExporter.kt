@@ -4,6 +4,9 @@ import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import com.kooritea.fcmfix.ui.model.StatusSnapshot
+import com.kooritea.fcmfix.ui.model.StatusReport
+import com.kooritea.fcmfix.ui.model.ReportLanguage
+import com.kooritea.fcmfix.R
 import com.kooritea.fcmfix.util.HookStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,36 +50,37 @@ object ReportExporter {
             reader.join(5000)
             val head = readHead(report)
             if (!head.startsWith("FCMFix report")) {
-                throw Failure(if (head.isBlank()) "没有获得 Root 权限" else head.trim())
+                throw Failure(if (head.isBlank()) context.getString(R.string.root_denied) else head.trim())
             }
             FileOutputStream(report, true).use { it.write(appendix.toByteArray()) }
             report
         } catch (e: IOException) {
-            throw Failure("无法执行 su：" + e.message)
+            throw Failure(context.getString(R.string.su_failed, e.message))
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw Failure("已中断")
+            throw Failure(context.getString(R.string.interrupted))
         }
     }
 
     /** Report sections for the module log lines each hooked process kept since boot. */
-    fun logsText(logs: Bundle): String {
+    fun logsText(logs: Bundle, language: ReportLanguage): String {
         val text = StringBuilder()
         for ((process, label) in StatusSnapshot.PROCESSES) {
-            text.append("\n== FCMFix 模块日志（").append(label).append("，由模块自身保留，不受 logcat 缓冲区限制）\n")
-            val lines = logLines(logs, process + HookStatus.LOGS_SUFFIX)
-            if (lines == null) text.append("未响应：模块未在该进程加载\n") else lines.forEach { text.append(it).append('\n') }
+            val name = StatusReport.processLabel(process, label, language)
+            text.append(language.text("\n== FCMFix 模块日志（$name，由模块自身保留，不受 logcat 缓冲区限制）\n", "\n== FCMFix module logs ($name; retained by the module independently of logcat)\n"))
+            val lines = logLines(logs, process + HookStatus.LOGS_SUFFIX, language)
+            if (lines == null) text.append(language.text("未响应：模块未在该进程加载\n", "No response: module not loaded in this process\n")) else lines.forEach { text.append(it).append('\n') }
         }
         return text.toString()
     }
 
     /** Packed since 13.0-rc7; a process still running an older version sends the plain list. */
-    private fun logLines(logs: Bundle, key: String): List<String>? {
+    private fun logLines(logs: Bundle, key: String, language: ReportLanguage): List<String>? {
         logs.getByteArray(key)?.let { packed ->
             return try {
                 HookStatus.unpack(packed)
             } catch (e: IOException) {
-                listOf("无法解压日志：$e")
+                listOf(language.text("无法解压日志：$e", "Cannot decompress logs: $e"))
             }
         }
         return logs.getStringArrayList(key)

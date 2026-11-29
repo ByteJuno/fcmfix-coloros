@@ -1,0 +1,3 @@
+# Android's /system/bin/sh cannot execute CRLF scripts bundled as assets.
+*.sh text eol=lf
+gradlew text eol=lf

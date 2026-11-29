@@ -14,11 +14,13 @@ shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 # Taps the node whose text or content-desc is $1, scrolling down when a lazy list has not
 # composed it yet.
 tap() {
-  local point attempt
+  local point attempt snapshot
+  # UI labels may contain slashes (e.g. "语言 / Language"); never use them as paths.
+  snapshot="$OUT/ui-latest.xml"
   for attempt in 1 2 3 4 5; do
     adb shell uiautomator dump /sdcard/ui.xml > /dev/null
-    adb pull /sdcard/ui.xml "$OUT/ui-$1.xml" > /dev/null
-    if point=$(python3 "$HERE/ui_tap.py" "$OUT/ui-$1.xml" "$1" 2> /dev/null); then
+    adb pull /sdcard/ui.xml "$snapshot" > /dev/null
+    if point=$(python3 "$HERE/ui_tap.py" "$snapshot" "$1" 2> /dev/null); then
       adb shell input tap $point
       sleep 2
       return
@@ -52,12 +54,12 @@ adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity"
 sleep 10
 shot 01_status; check launch
 
-tap 复制结果; shot 02_copied; check copy
-tap 导出完整报告; sleep 3; shot 03_export_failed; check export
-tap 确定
+tap 'Copy results'; shot 02_copied; check copy
+tap 'Export full report'; sleep 3; shot 03_export_failed; check export
+tap OK
 
-tap 应用; sleep 2; shot 04_apps; check apps
-tap 搜索
+tap Apps; sleep 2; shot 04_apps; check apps
+tap Search
 adb shell input text com.android.settings
 sleep 2; shot 05_search
 # The search field holds the package name too; tap the result by its label.
@@ -65,14 +67,30 @@ tap Settings; sleep 2; shot 06_app_detail; check detail
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
-tap 时间线; shot 07_timeline; check timeline
-tap 设置; shot 08_settings; check settings
+tap Timeline; shot 07_timeline; check timeline
+tap Settings; shot 08_settings; check settings
+tap Language; shot 08_language; check language
+tap 简体中文; sleep 3; shot 08_settings_zh; check language_zh
+tap '语言 / Language'
+tap English; sleep 3; shot 08_settings_en; check language_en
 adb shell input keyevent KEYCODE_BACK; sleep 1
 shot 09_back; check back
 
 # Recreate the activity (as after a theme or font change) and come back.
 adb shell cmd uimode night yes; sleep 3; shot 10_night; check night
 adb shell cmd uimode night no; sleep 2
+
+# Android also exposes the app locale in system settings. It must survive process death.
+adb shell cmd locale set-app-locales "$PKG" --user 0 --locales zh
+adb shell am force-stop "$PKG"
+adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity"
+sleep 6
+tap 应用; shot 11_apps_zh; check persisted_language
+adb shell cmd locale set-app-locales "$PKG" --user 0 --locales en
+sleep 3
+adb shell settings put system font_scale 1.5
+sleep 3; shot 12_large_font; check large_font
+adb shell settings put system font_scale 1.0
 
 if adb logcat -d -b crash | grep -q "$PKG"; then
   echo "::error::FCMFix crashed"
