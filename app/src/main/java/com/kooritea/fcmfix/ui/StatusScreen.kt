@@ -12,6 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -22,12 +28,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,12 +90,13 @@ fun blocks(rows: List<Row>): List<Block> {
 @Composable
 fun StatusTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: Modifier = Modifier) {
     val report = state.report
+    var systemExpanded by rememberSaveable { mutableStateOf(false) }
     TabScaffold(
         title = { Text("FCMFix") },
         modifier = modifier,
         actions = {
-            IconButton(onClick = actions::refreshStatus) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = "刷新") }
-            IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = "设置") }
+            IconButton(onClick = actions::refreshStatus) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.refresh)) }
+            IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings)) }
         },
     ) { padding ->
         PullToRefreshBox(
@@ -90,7 +107,8 @@ fun StatusTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier:
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 item { SummaryCard(if (state.loading) null else report?.summary()) }
                 if (report == null || state.loading) return@LazyColumn
-                for (block in blocks(report.rows(Page.OVERVIEW))) {
+                item { StatusMetrics(state) }
+                for (block in blocks(report.rows(Page.OVERVIEW).filterNot { it.technical })) {
                     when (block) {
                         is Block.Header -> item { SectionHeader(block.title) }
                         is Block.Note -> item { NoteText(block.text) }
@@ -108,7 +126,27 @@ fun StatusTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier:
                         }
                     }
                 }
-                item { SectionHeader("反馈问题") }
+                if (report.rows.any { it.technical }) {
+                    item { SectionHeader(stringResource(R.string.system_details)) }
+                    item {
+                        GroupCard {
+                            ListItem(
+                                modifier = Modifier.clickable { systemExpanded = !systemExpanded },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                headlineContent = { Text(stringResource(R.string.system_details_hint)) },
+                                trailingContent = {
+                                    TextButton(onClick = { systemExpanded = !systemExpanded }) {
+                                        Text(stringResource(if (systemExpanded) R.string.collapse else R.string.expand))
+                                    }
+                                },
+                            )
+                            if (systemExpanded) {
+                                report.rows.filter { it.technical && it.kind == RowKind.CHECK }.forEach { CheckRowItem(it) }
+                            }
+                        }
+                    }
+                }
+                item { SectionHeader(stringResource(R.string.feedback)) }
                 item { FeedbackCard(onCopy = nav.copy, onExport = actions::startExport) }
             }
         }
@@ -134,13 +172,18 @@ fun SummaryCard(summary: Summary?, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    summary?.title ?: "正在检查…",
+                    stringResource(R.string.status_overview), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    summary?.title ?: stringResource(R.string.checking),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
                 summary?.detail?.let {
                     Spacer(Modifier.height(4.dp))
-                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it.substringBefore('\n'), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 summary?.footer?.let {
                     Spacer(Modifier.height(8.dp))
@@ -152,27 +195,65 @@ fun SummaryCard(summary: Summary?, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun StatusMetrics(state: AppUiState) {
+    val status = state.report?.status
+    val hooks = status?.hooks?.values?.sumOf { it.active?.size ?: 0 }
+    val allowed = state.config?.let { config -> state.apps?.count { config.allows(it.packageName, it.includeFcm) } }
+    val metrics = listOf(
+        R.string.metric_allowed to allowed,
+        R.string.metric_hooks to if (status?.answered == true) hooks else null,
+        R.string.metric_attention to state.report?.problems?.size,
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        if (maxWidth / LocalDensity.current.fontScale < 300.dp) {
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright, CardShape).padding(16.dp)) {
+                metrics.forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(value?.toString() ?: "—", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                metrics.forEach { (label, value) ->
+                    Column(
+                        Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceBright, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 12.dp, vertical = 16.dp),
+                    ) {
+                        Text(value?.toString() ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun FeedbackCard(onCopy: () -> Unit, onExport: () -> Unit) {
     GroupCard {
         Text(
-            "反馈问题时请附上自查结果。有 Root 时可以导出完整报告，其中还有系统日志。",
+            stringResource(R.string.feedback_hint),
             Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(onClick = onCopy, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = onCopy, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(painterResource(R.drawable.ic_copy), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("复制结果")
+                Text(stringResource(R.string.copy_results))
             }
-            FilledTonalButton(onClick = onExport, modifier = Modifier.weight(1f)) {
+            FilledTonalButton(onClick = onExport, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(painterResource(R.drawable.ic_report), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("导出完整报告")
+                Text(stringResource(R.string.export_full))
             }
         }
     }

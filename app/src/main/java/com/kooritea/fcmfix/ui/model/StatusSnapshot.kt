@@ -58,8 +58,8 @@ data class StatusSnapshot(
 ) {
     fun hooks(process: String): HookGroups = hooks[process] ?: HookGroups(null, null, null)
 
-    fun fcmVerdict(now: Long): SelfCheck.Verdict = SelfCheck.fcmConnection(
-        fcmState, fcmRemote, fcmStall, fcmSince, fcmReconnects, fcmOutages, fcmLongestOutage,
+    fun fcmVerdict(now: Long, language: ReportLanguage = ReportLanguage(java.util.Locale.SIMPLIFIED_CHINESE)): SelfCheck.Verdict = SelfCheck.forLanguage(language.locale.language).fcmConnection(
+        fcmState, language.wire(fcmRemote), language.wire(fcmStall), fcmSince, fcmReconnects, fcmOutages, fcmLongestOutage,
         fcmLastSeen, fcmMonitorStart, now,
     )
 

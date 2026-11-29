@@ -92,55 +92,28 @@ public final class SelfCheck {
 
     /** Oplus networking_control policy: a bitmask of 1 no mobile, 2 no Wi-Fi, 4 reject all. */
     public static Verdict gmsPolicy(int policy) {
-        if (policy < 0) return new Verdict(Level.UNKNOWN, "无法查询", "当前固件可能没有该服务，可导出完整报告查看");
-        if (policy == 0) return new Verdict(Level.OK, "不限制", null);
-        String text = (policy & 4) != 0 ? "全部禁止"
-                : (policy & 3) == 3 ? "禁止 Wi‑Fi 和移动数据"
-                : (policy & 2) != 0 ? "禁止 Wi‑Fi" : "禁止移动数据";
-        return new Verdict(Level.FAIL, text + "（" + policy + "）",
-                "确认已勾选电池作用域并重启；仍未恢复请按“提交问题”指南中“流量管理里没有 Google 入口”一节处理");
+        return CHINESE.gmsPolicy(policy);
     }
 
     public static String bucketName(int bucket) {
-        switch (bucket) {
-            case 5: return "豁免";
-            case 10: return "活跃";
-            case 20: return "工作集";
-            case 30: return "常用";
-            case 40: return "极少使用";
-            case 45: return "受限";
-            case 50: return "从不";
-            default: return String.valueOf(bucket);
-        }
+        return CHINESE.bucketName(bucket);
     }
 
     public static Verdict gmsBucket(int bucket) {
-        if (bucket < 0) return new Verdict(Level.UNKNOWN, "无法查询", null);
-        String text = bucketName(bucket) + "（" + bucket + "）";
-        if (bucket <= 30) return new Verdict(Level.OK, text, null);
-        return new Verdict(Level.FAIL, text, "GMS 被系统降级，后台联网和任务会被推迟。重启后再看，仍是这样请导出报告反馈");
+        return CHINESE.gmsBucket(bucket);
     }
 
     public static Verdict gmsDoze(int state) {
-        if (state < 0) return new Verdict(Level.UNKNOWN, "无法查询", null);
-        if (state > 0) return new Verdict(Level.OK, "已加入", null);
-        return new Verdict(Level.FAIL, "未加入", "系统框架的 Doze 白名单 Hook 可能没有生效，请导出报告反馈");
+        return CHINESE.gmsDoze(state);
     }
 
     public static Verdict configSync(boolean remoteLoaded, int remoteManual, boolean remoteAuto,
                                      int localManual, boolean localAuto) {
-        if (!remoteLoaded) {
-            return new Verdict(Level.FAIL, "系统框架没有读到配置", "请在 FCMFix 中重新勾选一次应用，或重启手机");
-        }
-        if (remoteManual != localManual || remoteAuto != localAuto) {
-            return new Verdict(Level.WARN, "系统框架的配置和这里不一致",
-                    "Android 14 以下修改配置后需要重启；其他情况请重新打开 FCMFix 再查一次");
-        }
-        return new Verdict(Level.OK, "已同步", null);
+        return CHINESE.configSync(remoteLoaded, remoteManual, remoteAuto, localManual, localAuto);
     }
 
     public static Verdict appNotify(int notify, int blockedChannels) {
-        return appNotify(notify, blockedChannels, false);
+        return CHINESE.appNotify(notify, blockedChannels);
     }
 
     /**
@@ -148,24 +121,11 @@ public final class SelfCheck {
      * likely deliberate: report them without counting the app as a problem.
      */
     public static Verdict appNotify(int notify, int blockedChannels, boolean auto) {
-        if (notify == 0 && auto) {
-            return new Verdict(Level.INFO, "通知已关闭",
-                    "自动放行的应用，需要它的推送时在系统设置中打开通知；不需要可在“应用”页关闭放行");
-        }
-        if (notify == 0) return new Verdict(Level.FAIL, "通知已关闭", "在系统设置中打开该应用的通知");
-        if (notify < 0) return new Verdict(Level.UNKNOWN, "通知状态未知", null);
-        if (blockedChannels > 0) {
-            return new Verdict(Level.WARN, blockedChannels + " 个通知类别已关闭",
-                    "这些类别里的消息不会弹出，可在该应用的通知设置中检查");
-        }
-        return new Verdict(Level.OK, "通知已开启", null);
+        return CHINESE.appNotify(notify, blockedChannels, auto);
     }
 
     public static String duration(long millis) {
-        long minutes = Math.max(0, millis) / 60_000;
-        if (minutes < 1) return "不到 1 分钟";
-        if (minutes < 60) return minutes + " 分钟";
-        return (minutes / 60) + " 小时 " + (minutes % 60) + " 分钟";
+        return CHINESE.duration(millis);
     }
 
     /**
@@ -174,45 +134,16 @@ public final class SelfCheck {
      */
     public static Verdict fcmConnection(int state, String remote, long since, int reconnects, int outages,
                                         long longestOutage, long lastSeen, long monitorStart, long now) {
-        return fcmConnection(state, remote, null, since, reconnects, outages, longestOutage, lastSeen, monitorStart, now);
+        return CHINESE.fcmConnection(state, remote, since, reconnects, outages, longestOutage, lastSeen, monitorStart, now);
     }
 
     public static Verdict fcmConnection(int state, String remote, String stall, long since, int reconnects, int outages,
                                         long longestOutage, long lastSeen, long monitorStart, long now) {
-        String history = fcmHistory(reconnects, outages, longestOutage);
-        if (state == FCM_CONNECTED && stall != null) {
-            return new Verdict(Level.WARN, "TCP 连接 " + remote + " 还在，但" + stall + "\n" + history,
-                    "GMS 可能并没有连上 FCM，打开 FCM Diagnostics 确认；一直如此可在亮屏时切换一次网络让 GMS 重连");
-        }
-        if (state == FCM_CONNECTED) {
-            String age = since - monitorStart < 120_000
-                    ? "FCMFix 开始监测时已连接，至今 " + duration(now - since)
-                    : "已持续 " + duration(now - since);
-            return new Verdict(Level.OK, "已连接 " + remote + "\n" + age + "\n" + history, null);
-        }
-        String down = lastSeen > 0 ? "，已断线约 " + duration(now - lastSeen) : "";
-        if (state == FCM_CONNECTING) {
-            return new Verdict(Level.WARN, "正在连接 " + remote + "，尚未成功" + down + "\n" + history,
-                    "一直停在这里，通常是 5228 端口被封或代理不通");
-        }
-        if (state == FCM_NONE) {
-            return new Verdict(Level.WARN, "GMS 当前没有连接 FCM 服务器（5228–5230 端口，或 443 端口的 mtalk.google.com）"
-                            + down + "\n" + history,
-                    "刚亮屏或刚切换网络时可能正在重连，稍后再查；一直如此通常是网络问题。经代理走 443 端口时可能识别不到，以实际收到推送为准");
-        }
-        return new Verdict(Level.UNKNOWN, "无法检测", null);
+        return CHINESE.fcmConnection(state, remote, stall, since, reconnects, outages, longestOutage, lastSeen, monitorStart, now);
     }
 
     static String fcmHistory(int reconnects, int outages, long longestOutage) {
-        if (reconnects == 0 && outages == 0) return "开机以来没有断线或重连";
-        StringBuilder text = new StringBuilder("开机以来");
-        if (reconnects > 0) text.append("重连 ").append(reconnects).append(" 次");
-        if (outages > 0) {
-            if (reconnects > 0) text.append("，");
-            text.append("断线 ").append(outages).append(" 次（最长约 ").append(duration(longestOutage)).append("）");
-        }
-        if (outages == 0) text.append("，采样时未发现无连接；不能排除采样间隔内断线或推送延迟");
-        return text.toString();
+        return CHINESE.fcmHistory(reconnects, outages, longestOutage);
     }
 
     public static EventKind eventKind(String text) {
@@ -257,10 +188,148 @@ public final class SelfCheck {
 
     /** null when the bucket needs no comment. */
     public static Verdict appBucket(int bucket) {
-        if (bucket == 45 || bucket == 50) {
-            return new Verdict(Level.WARN, "待机分组：" + bucketName(bucket),
-                    "系统会严格推迟该应用的后台任务，可能拉取不到消息内容。在应用的耗电设置中允许后台行为");
+        return CHINESE.appBucket(bucket);
+    }
+
+    private static final Checks CHINESE = new Checks(false);
+    private static final Checks ENGLISH = new Checks(true);
+
+    /** Immutable app-side formatter; hook callers keep the original wire language. */
+    public static Checks forLanguage(String language) {
+        return "zh".equals(language) ? CHINESE : ENGLISH;
+    }
+
+    public static final class Checks {
+        private final boolean english;
+
+        private Checks(boolean english) { this.english = english; }
+
+        private String t(String chinese, String english) {
+            return this.english ? english : chinese;
         }
-        return null;
+
+        public Verdict gmsPolicy(int policy) {
+            if (policy < 0) return new Verdict(Level.UNKNOWN, t("无法查询", "Unavailable"), t("当前固件可能没有该服务，可导出完整报告查看", "This firmware may not provide the service. Export a full report to investigate."));
+            if (policy == 0) return new Verdict(Level.OK, t("不限制", "Unrestricted"), null);
+            String text = (policy & 4) != 0 ? t("全部禁止", "All network access blocked")
+                    : (policy & 3) == 3 ? t("禁止 Wi‑Fi 和移动数据", "Wi‑Fi and mobile data blocked")
+                    : (policy & 2) != 0 ? t("禁止 Wi‑Fi", "Wi‑Fi blocked") : t("禁止移动数据", "Mobile data blocked");
+            return new Verdict(Level.FAIL, text + t("（", " (") + policy + t("）", ")"),
+                    t("确认已勾选电池作用域并重启；仍未恢复请按“提交问题”指南中“流量管理里没有 Google 入口”一节处理", "Select Battery in the LSPosed scope and reboot. If access is still blocked, see the troubleshooting guide about the missing Google network control."));
+        }
+
+        public String bucketName(int bucket) {
+            switch (bucket) {
+                case 5: return t("豁免", "Exempt");
+                case 10: return t("活跃", "Active");
+                case 20: return t("工作集", "Working set");
+                case 30: return t("常用", "Frequent");
+                case 40: return t("极少使用", "Rare");
+                case 45: return t("受限", "Restricted");
+                case 50: return t("从不", "Never");
+                default: return String.valueOf(bucket);
+            }
+        }
+
+        public Verdict gmsBucket(int bucket) {
+            if (bucket < 0) return new Verdict(Level.UNKNOWN, t("无法查询", "Unavailable"), null);
+            String text = bucketName(bucket) + t("（", " (") + bucket + t("）", ")");
+            if (bucket <= 30) return new Verdict(Level.OK, text, null);
+            return new Verdict(Level.FAIL, text, t("GMS 被系统降级，后台联网和任务会被推迟。重启后再看，仍是这样请导出报告反馈", "The system restricted GMS. Background network access and jobs may be delayed. Reboot and check again; export a report if this persists."));
+        }
+
+        public Verdict gmsDoze(int state) {
+            if (state < 0) return new Verdict(Level.UNKNOWN, t("无法查询", "Unavailable"), null);
+            if (state > 0) return new Verdict(Level.OK, t("已加入", "Allowlisted"), null);
+            return new Verdict(Level.FAIL, t("未加入", "Not allowlisted"), t("系统框架的 Doze 白名单 Hook 可能没有生效，请导出报告反馈", "The system framework Doze allowlist hook may not be working. Export a report."));
+        }
+
+        public Verdict configSync(boolean remoteLoaded, int remoteManual, boolean remoteAuto,
+                int localManual, boolean localAuto) {
+            if (!remoteLoaded) {
+                return new Verdict(Level.FAIL, t("系统框架没有读到配置", "The system framework has not loaded the configuration"), t("请在 FCMFix 中重新勾选一次应用，或重启手机", "Toggle an app in FCMFix again, or reboot."));
+            }
+            if (remoteManual != localManual || remoteAuto != localAuto) {
+                return new Verdict(Level.WARN, t("系统框架的配置和这里不一致", "The system framework configuration is out of sync"),
+                        t("Android 14 以下修改配置后需要重启；其他情况请重新打开 FCMFix 再查一次", "Android versions below 14 require a reboot after changes. Otherwise, reopen FCMFix and check again."));
+            }
+            return new Verdict(Level.OK, t("已同步", "In sync"), null);
+        }
+
+        public Verdict appNotify(int notify, int blockedChannels) {
+            return appNotify(notify, blockedChannels, false);
+        }
+
+        public Verdict appNotify(int notify, int blockedChannels, boolean auto) {
+            if (notify == 0 && auto) {
+                return new Verdict(Level.INFO, t("通知已关闭", "Notifications off"),
+                        t("自动放行的应用，需要它的推送时在系统设置中打开通知；不需要可在“应用”页关闭放行", "This app is allowed automatically. Enable its notifications if needed, or turn off its allow switch on Apps."));
+            }
+            if (notify == 0) return new Verdict(Level.FAIL, t("通知已关闭", "Notifications off"), t("在系统设置中打开该应用的通知", "Enable notifications for this app in system settings."));
+            if (notify < 0) return new Verdict(Level.UNKNOWN, t("通知状态未知", "Notification status unknown"), null);
+            if (blockedChannels > 0) {
+                return new Verdict(Level.WARN, blockedChannels + t(" 个通知类别已关闭", " notification channels off"),
+                        t("这些类别里的消息不会弹出，可在该应用的通知设置中检查", "Messages in these channels will not appear. Check the notification settings for this app."));
+            }
+            return new Verdict(Level.OK, t("通知已开启", "Notifications on"), null);
+        }
+
+        public String duration(long millis) {
+            long minutes = Math.max(0, millis) / 60_000;
+            if (minutes < 1) return t("不到 1 分钟", "less than 1 min");
+            if (minutes < 60) return minutes + t(" 分钟", " min");
+            return (minutes / 60) + t(" 小时 ", " hr ") + (minutes % 60) + t(" 分钟", " min");
+        }
+
+        public Verdict fcmConnection(int state, String remote, long since, int reconnects, int outages,
+                long longestOutage, long lastSeen, long monitorStart, long now) {
+            return fcmConnection(state, remote, null, since, reconnects, outages, longestOutage, lastSeen, monitorStart, now);
+        }
+
+        public Verdict fcmConnection(int state, String remote, String stall, long since, int reconnects, int outages,
+                long longestOutage, long lastSeen, long monitorStart, long now) {
+            String history = fcmHistory(reconnects, outages, longestOutage);
+            if (state == FCM_CONNECTED && stall != null) {
+                return new Verdict(Level.WARN, t("TCP 连接 ", "TCP connection ") + remote + t(" 还在，但", " still exists, but ") + stall + "\n" + history,
+                        t("GMS 可能并没有连上 FCM，打开 FCM Diagnostics 确认；一直如此可在亮屏时切换一次网络让 GMS 重连", "GMS may not be connected to FCM. Check FCM Diagnostics. If this persists, switch networks while the screen is on to let GMS reconnect."));
+            }
+            if (state == FCM_CONNECTED) {
+                String age = since - monitorStart < 120_000
+                        ? t("FCMFix 开始监测时已连接，至今 ", "Connected before monitoring started; observed for ") + duration(now - since)
+                        : t("已持续 ", "Connected for ") + duration(now - since);
+                return new Verdict(Level.OK, t("已连接 ", "Connected to ") + remote + "\n" + age + "\n" + history, null);
+            }
+            String down = lastSeen > 0 ? t("，已断线约 ", "; disconnected for about ") + duration(now - lastSeen) : "";
+            if (state == FCM_CONNECTING) {
+                return new Verdict(Level.WARN, t("正在连接 ", "Connecting to ") + remote + t("，尚未成功", "; not connected yet") + down + "\n" + history,
+                        t("一直停在这里，通常是 5228 端口被封或代理不通", "If this persists, port 5228 may be blocked or the proxy may be unavailable."));
+            }
+            if (state == FCM_NONE) {
+                return new Verdict(Level.WARN, t("GMS 当前没有连接 FCM 服务器（5228–5230 端口，或 443 端口的 mtalk.google.com）", "GMS has no detected FCM connection (ports 5228–5230, or mtalk.google.com on port 443)")
+                        + down + "\n" + history,
+                        t("刚亮屏或刚切换网络时可能正在重连，稍后再查；一直如此通常是网络问题。经代理走 443 端口时可能识别不到，以实际收到推送为准", "GMS may be reconnecting after wake-up or a network change. Check again shortly. A persistent failure usually indicates a network issue. Connections through a proxy on port 443 may not be detected; check actual push delivery."));
+            }
+            return new Verdict(Level.UNKNOWN, t("无法检测", "Cannot detect"), null);
+        }
+
+        public String fcmHistory(int reconnects, int outages, long longestOutage) {
+            if (reconnects == 0 && outages == 0) return t("开机以来没有断线或重连", "No disconnections or reconnects observed since boot");
+            StringBuilder text = new StringBuilder(t("开机以来", "Since boot: "));
+            if (reconnects > 0) text.append(t("重连 ", "Reconnects: ")).append(reconnects).append(t(" 次", " times"));
+            if (outages > 0) {
+                if (reconnects > 0) text.append(t("，", ", "));
+                text.append(t("断线 ", "Disconnections: ")).append(outages).append(t(" 次（最长约 ", " times (longest about ")).append(duration(longestOutage)).append(t("）", ")"));
+            }
+            if (outages == 0) text.append(t("，采样时未发现无连接；不能排除采样间隔内断线或推送延迟", "; every sample had a connection. Disconnections or push delays between samples cannot be ruled out."));
+            return text.toString();
+        }
+
+        public Verdict appBucket(int bucket) {
+            if (bucket == 45 || bucket == 50) {
+                return new Verdict(Level.WARN, t("待机分组：", "Standby bucket: ") + bucketName(bucket),
+                        t("系统会严格推迟该应用的后台任务，可能拉取不到消息内容。在应用的耗电设置中允许后台行为", "The system heavily delays background jobs for this app, which may prevent message retrieval. Allow background activity in its battery settings."));
+            }
+            return null;
+        }
     }
 }

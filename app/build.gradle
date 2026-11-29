@@ -28,6 +28,12 @@ android {
     buildFeatures {
         compose true
     }
+    bundle {
+        language {
+            // Both languages must remain available when changing the app locale offline.
+            enableSplit = false
+        }
+    }
     sourceSets {
         // collect-report.sh is bundled for the in-app "export full report".
         main.assets.srcDirs += "$rootDir/scripts"

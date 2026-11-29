@@ -12,6 +12,11 @@
 2. 在 LSPosed 中启用模块，作用域**同时勾选**“系统框架”和“电池（`com.oplus.battery`）”，然后重启手机。
 3. 打开 FCMFix，放行需要推送的应用，或开启“自动放行包含 FCM 的应用”，并确认这些应用的通知权限已开启。
 
+界面支持简体中文和 English，默认跟随系统；可在“设置 → 语言 / Language”中切换。
+Android 13 及以上也可以在系统的应用语言设置中切换。自查结果和时间线会使用所选语言，原始系统日志保留原文。
+
+English: the interface, self-check results and timeline are available in English. Open **Settings → Language** to choose English, 简体中文 or the system default. Android 13+ also supports the system app-language picker. Raw system logs are kept unchanged.
+
 不要同时启用两个 FCMFix。从旧包名 `com.fcmfix.coloros` 或 `com.kooritea.fcmfix.op15` 迁移时不能覆盖安装，请先停用并卸载旧版。
 
 更新通知：Telegram 频道 [@ByteJuno](https://t.me/ByteJuno)，新版本发布、构建结果都会推送，欢迎关注。

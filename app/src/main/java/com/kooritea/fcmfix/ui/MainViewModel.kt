@@ -1,10 +1,13 @@
 package com.kooritea.fcmfix.ui
 
+import com.kooritea.fcmfix.R
 import android.app.Application
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.text.format.DateUtils
+import android.content.Context
+import com.kooritea.fcmfix.ui.data.AppLanguage
+import com.kooritea.fcmfix.ui.model.ReportLanguage
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -64,7 +67,12 @@ sealed interface ExportState {
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application), AppActions {
-    private val app: Application get() = getApplication()
+    private val app: Context get() = AppLanguage.wrap(getApplication<Application>())
+    private val languageTag = MutableStateFlow(app.resources.configuration.locales[0].toLanguageTag())
+
+    fun onLanguageChanged(tag: String) {
+        languageTag.value = tag
+    }
 
     val connection: StateFlow<ModuleConnection.State> = ModuleConnection.state
 
@@ -89,7 +97,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     /** Null until the first status query returns. */
     val report: StateFlow<StatusReport?> = combine(answer, connection, mutableApps) { answer, connection, apps ->
         Triple(answer, connection, apps)
-    }.mapLatest { (answer, connection, apps) ->
+    }.combine(languageTag) { data, _ -> data }.mapLatest { (answer, connection, apps) ->
         answer?.let { buildReport(it, connection, apps) }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -209,6 +217,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     private fun buildReport(answer: Answer, connection: ModuleConnection.State, apps: List<InstalledApp>?): StatusReport {
         val module = (connection as? ModuleConnection.State.Bound)?.let { ModuleConnection.moduleInfo(it.service) }
         val labels = apps?.associate { it.packageName to it.label }
+        val language = ReportLanguage(java.util.Locale.forLanguageTag(languageTag.value))
         val env = ReportEnv(
             module = module,
             sdkInt = Build.VERSION.SDK_INT,
@@ -217,7 +226,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
             localConfig = answer.local,
             now = System.currentTimeMillis(),
             label = { name -> labels?.get(name) ?: label(name) },
-            relativeTime = { time -> DateUtils.getRelativeTimeSpanString(time).toString() },
+            relativeTime = { time -> language.relativeTime(time) },
+            language = language,
         )
         return StatusReport.build(env, answer.snapshot)
     }
@@ -249,8 +259,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         val current = mutableConfig.value
         if (service == null || current == null) {
             message(
-                if (connection.value == ModuleConnection.State.Missing) "模块未激活，无法保存：请先在 LSPosed 中启用 FCMFix"
-                else "LSPosed 配置正在加载，请稍后再试",
+                if (connection.value == ModuleConnection.State.Missing) app.getString(R.string.config_inactive)
+                else app.getString(R.string.config_loading),
             )
             return
         }
@@ -259,7 +269,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         try {
             val live = ConfigStore.save(app, service, next)
             mutableConfig.value = next
-            if (!live) message("配置已保存；Android 14 以下需重启手机生效")
+            if (!live) message(app.getString(R.string.config_saved_reboot))
             refreshSoon()
         } catch (e: Throwable) {
             Log.e(TAG, "updateConfig", e)
@@ -277,18 +287,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         try {
             service.requestScope(scopes, object : XposedService.OnScopeEventListener {
                 override fun onScopeRequestApproved(approved: List<String>) {
-                    message("作用域已添加，重启手机后生效")
+                    message(app.getString(R.string.scope_added))
                     viewModelScope.launch { refreshStatus() }
                 }
 
                 override fun onScopeRequestFailed(reason: String) {
-                    message("申请失败：$reason。请在 LSPosed 中手动勾选")
+                    message(app.getString(R.string.scope_failed_reason, reason))
                 }
             })
-            message("已向 LSPosed 申请，请在弹出的通知中确认")
+            message(app.getString(R.string.scope_requested))
         } catch (e: Throwable) {
             Log.w(TAG, "requestScope", e)
-            message("申请失败，请在 LSPosed 中手动勾选作用域")
+            message(app.getString(R.string.scope_failed))
         }
     }
 
@@ -311,7 +321,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
             // The module's own log lines outlive logcat; fetch them first, then append them.
             val checkText = report.value?.toText().orEmpty()
             val logs = StatusQuery.query(app, HookStatus.EXTRA_LOGS)
-            val appendix = "\n== 自查结果\n" + checkText + "\n" + ReportExporter.logsText(logs)
+            val appendix = "\n== " + app.getString(R.string.self_check) + "\n" + checkText + "\n" + ReportExporter.logsText(logs, ReportLanguage(java.util.Locale.forLanguageTag(languageTag.value)))
             mutableExport.value = try {
                 val file = ReportExporter.export(app, packageName, appendix)
                 lastReport = file
@@ -332,14 +342,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         viewModelScope.launch {
             val error = withContext(Dispatchers.IO) {
                 try {
-                    val out = app.contentResolver.openOutputStream(uri) ?: throw IOException("无法写入")
+                    val out = app.contentResolver.openOutputStream(uri) ?: throw IOException(app.getString(R.string.write_failed))
                     out.use { output -> report.inputStream().use { it.copyTo(output) } }
                     null
                 } catch (e: IOException) {
                     e.message ?: e.toString()
                 }
             }
-            message(if (error == null) "已保存" else "保存失败：$error")
+            message(if (error == null) app.getString(R.string.saved) else app.getString(R.string.save_failed, error))
         }
     }
 
