@@ -10,8 +10,8 @@ android {
         applicationId "io.github.artifical0.fcmfix.coloros"
         minSdkVersion 29
         targetSdkVersion 36
-        versionCode 83
-        versionName "13.2"
+        versionCode 84
+        versionName "13.3"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
