@@ -346,7 +346,7 @@ class StatusReport private constructor(
                 note("熄屏、深度 Doze、网络切换、FCM 连接变化和收到推送会记录在这里")
                 return
             }
-            note("FCM 断线前后是否刚熄屏、进入深度 Doze 或切换网络，通常能说明原因。“重连”是旧连接换成了新连接，中间不影响推送")
+            note("FCM 断线前后的熄屏、深度 Doze 和网络切换可用于关联排查，但不能单独确定原因。“重连”只表示两次采样看到的连接不同，不能证明中间没有断线或推送延迟；设备休眠时不采样")
             var day: String? = null
             for (line in timeline.lines) {
                 // "MM-dd HH:mm:ss text"

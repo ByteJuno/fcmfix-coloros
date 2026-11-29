@@ -28,7 +28,7 @@ public final class SelfCheck {
     /** Why the established FCM socket looks dead; absent when it looks alive. */
     public static final String KEY_FCM_STALL = "check.fcmStall";
     public static final String KEY_FCM_SINCE = "check.fcmSince";
-    /** Connections replaced by a new one before the next sample; delivery was not interrupted. */
+    /** Connections replaced between samples; any delivery gap between them is unknown. */
     public static final String KEY_FCM_RECONNECTS = "check.fcmReconnects";
     /** Samples that found no connection after one had been up, and the longest such gap. */
     public static final String KEY_FCM_OUTAGES = "check.fcmOutages";
@@ -211,7 +211,7 @@ public final class SelfCheck {
             if (reconnects > 0) text.append("，");
             text.append("断线 ").append(outages).append(" 次（最长约 ").append(duration(longestOutage)).append("）");
         }
-        if (outages == 0) text.append("，每次都马上连上了新连接，不影响推送");
+        if (outages == 0) text.append("，采样时未发现无连接；不能排除采样间隔内断线或推送延迟");
         return text.toString();
     }
 

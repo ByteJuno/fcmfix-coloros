@@ -61,6 +61,17 @@ report() {
   section "Google 核心包 Doze 白名单"
   dumpsys deviceidle whitelist | grep -E ",(com\.google\.android\.gms|com\.google\.android\.gsf)," || echo "GMS/GSF 不在 Doze 白名单"
 
+  # Keep deep/light state and permanent/temporary allowlists, not only the Google entries.
+  # Capture before slower log collection; a post-unlock report cannot reconstruct the idle state.
+  section "Doze 完整状态与白名单（采集时快照，不代表故障时状态）"
+  dumpsys deviceidle
+
+  # Do not truncate NetworkAgentInfo: VPN owner UID, UID ranges and underlying networks are
+  # needed to interpret a GMS socket on a non-default network (issue #11).
+  section "网络与 VPN 完整状态（默认网络、所属 UID、UID 范围和底层网络）"
+  dumpsys connectivity
+  dumpsys vpn_management
+
   # Battery reads Settings.Secure deepsleep_switch_state (1 = deep sleep may cut the network) and
   # logs every cut/restore to deepsleepRcd.txt, alternating with deepsleepRcdAnother.txt.
   section "睡眠待机优化（deepsleep_switch_state：1 允许深度睡眠断网，null 为系统默认）"
@@ -133,6 +144,14 @@ report() {
   for PKG in "$@"; do
     section "目标应用 $PKG"
     dumpsys package "$PKG" | grep -E "versionName|User 0:|POST_NOTIFICATIONS" || echo "未安装 $PKG"
+    app_uid=$(uid_of "$PKG")
+    echo "uid=$app_uid"
+    if [ -n "$app_uid" ]; then
+      echo "-- ColorOS 联网策略（原始 Parcel，第二个整数为 policy）"
+      service call networking_control 2 i32 "$app_uid"
+      echo "-- Android UID 网络策略"
+      dumpsys netpolicy | grep -E "UID=$app_uid " || true
+    fi
     echo "standby-bucket=$(am get-standby-bucket "$PKG")"
     echo "pid=$(pidof "$PKG")"
     echo "-- 通知设置（importance=0 或 NONE 表示已关闭）"

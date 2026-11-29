@@ -79,8 +79,10 @@ public class SelfCheckTest {
         assertEquals(SelfCheck.Level.WARN, SelfCheck.fcmConnection(SelfCheck.FCM_CONNECTING, "x", 0, 0, 0, 0, 0, start, start).level);
         assertEquals(SelfCheck.Level.UNKNOWN, SelfCheck.fcmConnection(SelfCheck.UNKNOWN, null, 0, 0, 0, 0, 0, start, start).level);
     }
-    @Test public void reconnectsAloneAreReassuring() {
-        assertEquals("开机以来重连 12 次，每次都马上连上了新连接，不影响推送", SelfCheck.fcmHistory(12, 0, 0));
+    @Test public void reconnectsDoNotProveUninterruptedDelivery() {
+        String history = SelfCheck.fcmHistory(12, 0, 0);
+        assertEquals("开机以来重连 12 次，采样时未发现无连接；不能排除采样间隔内断线或推送延迟", history);
+        assertFalse(history.contains("不影响推送"));
         assertEquals("开机以来断线 2 次（最长约 3 分钟）", SelfCheck.fcmHistory(0, 2, 3 * 60_000));
     }
     @Test public void eventKindsFollowMonitorPrefixes() {

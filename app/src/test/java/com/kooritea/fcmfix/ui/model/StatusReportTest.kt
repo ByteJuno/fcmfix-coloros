@@ -147,6 +147,21 @@ class StatusReportTest {
     }
 
     @Test
+    fun reconnectNotesExplainSamplingLimitsInUiAndExport() {
+        val report = StatusReport.build(env(), healthy.copy(
+            fcmReconnects = 4,
+            events = listOf("11-08 05:13:53 FCM 重连 1.2.3.4:5228"),
+        ))
+        val note = report.rows(Page.EVENTS).single { it.kind == RowKind.NOTE }.detail
+        assertTrue(note.contains("设备休眠时不采样"))
+        assertTrue(note.contains("不能证明中间没有断线或推送延迟"))
+        val text = report.toText(Date(now))
+        assertTrue(text.contains(note))
+        assertTrue(text.contains("不能排除采样间隔内断线或推送延迟"))
+        assertFalse(text.contains("不影响推送"))
+    }
+
+    @Test
     fun copiedTextKeepsTheIssueFormat() {
         val status = StatusSnapshot(hooks = hooks)
         val text = StatusReport.build(env(local = null), status).toText(Date(0))
