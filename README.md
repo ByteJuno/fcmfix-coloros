@@ -1,5 +1,7 @@
 # FCMFix ColorOS
 
+**简体中文** | [English](README_EN.md)
+
 修复**国行 ColorOS 16 / 17** 拦截 Google FCM 推送的 LSPosed 模块：应用被划掉或被系统停止后，仍能及时收到推送。
 需要 **Root + LSPosed**（libxposed API 100 及以上）。
 
