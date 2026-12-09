@@ -75,6 +75,8 @@ final class FcmConnectionMonitor {
     /** netId -> "Wi‑Fi" / "移动数据" ..., to say which network GMS's socket is on. */
     private static final Map<Integer, String> networkNames = new ConcurrentHashMap<>();
     private static volatile int defaultNetId = -1;
+    private static volatile boolean networkLost;
+    private static volatile long lastPushAt;
 
     private FcmConnectionMonitor() {
     }
@@ -120,6 +122,7 @@ final class FcmConnectionMonitor {
                 public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
                     String name = networkName(capabilities);
                     defaultNetId = netId(network);
+                    networkLost = false;
                     if (!name.equals(last)) {
                         last = name;
                         event(SelfCheck.EVENT_NETWORK + "：" + name);
@@ -131,6 +134,7 @@ final class FcmConnectionMonitor {
                 public void onLost(Network network) {
                     last = null;
                     defaultNetId = -1;
+                    networkLost = true;
                     event(SelfCheck.EVENT_NETWORK + "断开");
                 }
             }, handler);
@@ -193,6 +197,7 @@ final class FcmConnectionMonitor {
 
     /** Not logged: BroadcastFix already logs each delivery. */
     static void push(String packageName) {
+        lastPushAt = System.currentTimeMillis();
         PUSHES.add(now() + " " + SelfCheck.EVENT_PUSH + packageName);
     }
 
@@ -235,6 +240,9 @@ final class FcmConnectionMonitor {
             mtalkResolvedAt = now;
             handler.post(FcmConnectionMonitor::resolveMtalk);
         }
+        boolean recentPush = FcmSockets.hasRecentPush(lastPushAt, lastSeen, now);
+        boolean unobservable = established == null && connecting == null
+                && !networkLost && (pick.loopback != null || recentPush);
         String key = established == null ? null : established.key();
         String address = established == null ? null : describe(established);
         String newStall = established == null ? null : FcmSockets.stall(established);
@@ -255,6 +263,15 @@ final class FcmConnectionMonitor {
                 event(SelfCheck.EVENT_FCM_UP + " " + address);
             }
             since = now;
+        } else if (unobservable) {
+            if (state != SelfCheck.FCM_UNOBSERVABLE) {
+                String reason = pick.loopback != null
+                        ? "检测到本机回环连接 " + FcmSockets.formatEndpoint(pick.loopback)
+                        : "近期仍有推送到达";
+                event(SelfCheck.EVENT_FCM_UNOBSERVABLE + "（" + reason + "）");
+            }
+            // Transparent-proxy transitions are not outages; clear stale lastSeen so later recovery is not billed as one.
+            lastSeen = 0;
         } else if (key == null && connectionKey != null) {
             outages++;
             event(SelfCheck.EVENT_FCM_DOWN + "（" + format(lastSeen) + " 时还在线，此前已连接 "
@@ -272,10 +289,12 @@ final class FcmConnectionMonitor {
             state = SelfCheck.FCM_CONNECTED;
             remote = address;
             lastSeen = now;
+        } else if (unobservable) {
+            state = SelfCheck.FCM_UNOBSERVABLE;
+            remote = pick.loopback != null ? FcmSockets.formatEndpoint(pick.loopback) : null;
         } else {
             state = connecting != null ? SelfCheck.FCM_CONNECTING : SelfCheck.FCM_NONE;
-            remote = connecting == null ? null
-                    : connecting.remote.getHostAddress() + ":" + connecting.remotePort;
+            remote = connecting == null ? null : FcmSockets.formatEndpoint(connecting);
         }
     }
 
@@ -321,7 +340,7 @@ final class FcmConnectionMonitor {
 
     /** Includes the outage still going on, if any. */
     static synchronized long longestOutage() {
-        return state != SelfCheck.FCM_CONNECTED && lastSeen > 0
+        return (state == SelfCheck.FCM_NONE || state == SelfCheck.FCM_CONNECTING) && lastSeen > 0
                 ? Math.max(longestOutage, System.currentTimeMillis() - lastSeen) : longestOutage;
     }
 

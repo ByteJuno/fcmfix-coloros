@@ -76,6 +76,16 @@ public class SelfCheckTest {
                 start, start, start + 5 * 60_000);
         assertEquals(SelfCheck.Level.WARN, down.level);
         assertTrue(down.text.contains("已断线约 5 分钟"));
+        assertTrue(down.hint.contains("cgroup eBPF"));
+        SelfCheck.Verdict loopback = SelfCheck.fcmConnection(SelfCheck.FCM_UNOBSERVABLE, "127.128.0.1:43210", 0, 0, 0, 0,
+                0, start, start + 5 * 60_000);
+        assertEquals(SelfCheck.Level.INFO, loopback.level);
+        assertTrue(loopback.text.contains("127.128.0.1:43210"));
+        assertTrue(loopback.hint.contains("cgroup eBPF"));
+        SelfCheck.Verdict recentPush = SelfCheck.fcmConnection(SelfCheck.FCM_UNOBSERVABLE, null, 0, 0, 0, 0,
+                0, start, start + 5 * 60_000);
+        assertEquals(SelfCheck.Level.INFO, recentPush.level);
+        assertTrue(recentPush.text.contains("近期仍有推送到达"));
         assertEquals(SelfCheck.Level.WARN, SelfCheck.fcmConnection(SelfCheck.FCM_CONNECTING, "x", 0, 0, 0, 0, 0, start, start).level);
         assertEquals(SelfCheck.Level.UNKNOWN, SelfCheck.fcmConnection(SelfCheck.UNKNOWN, null, 0, 0, 0, 0, 0, start, start).level);
     }
@@ -90,6 +100,7 @@ public class SelfCheckTest {
         assertEquals(SelfCheck.EventKind.FCM_UP, SelfCheck.eventKind(SelfCheck.EVENT_FCM_RESTORED + " 1.2.3.4:5228"));
         assertEquals(SelfCheck.EventKind.FCM_RECONNECT, SelfCheck.eventKind(SelfCheck.EVENT_FCM_RECONNECT + " x"));
         assertEquals(SelfCheck.EventKind.FCM_DOWN, SelfCheck.eventKind(SelfCheck.EVENT_FCM_DOWN + "（x）"));
+        assertEquals(SelfCheck.EventKind.OTHER, SelfCheck.eventKind(SelfCheck.EVENT_FCM_UNOBSERVABLE + "（检测到本机回环连接 127.128.0.1:43210）"));
         assertEquals(SelfCheck.EventKind.NETWORK, SelfCheck.eventKind("网络断开"));
         assertEquals(SelfCheck.EventKind.DOZE, SelfCheck.eventKind(SelfCheck.EVENT_DOZE_EXIT));
         assertEquals(SelfCheck.EventKind.SCREEN, SelfCheck.eventKind(SelfCheck.EVENT_SCREEN_OFF));

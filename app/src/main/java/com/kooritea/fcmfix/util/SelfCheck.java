@@ -47,6 +47,7 @@ public final class SelfCheck {
     public static final String EVENT_FCM_RESTORED = "FCM 恢复连接";
     public static final String EVENT_FCM_DOWN = "FCM 断线";
     public static final String EVENT_FCM_STALL = "FCM 无响应";
+    public static final String EVENT_FCM_UNOBSERVABLE = "FCM 连接无法识别";
     public static final String EVENT_NETWORK = "网络";
     public static final String EVENT_SCREEN_ON = "亮屏";
     public static final String EVENT_SCREEN_OFF = "熄屏";
@@ -58,6 +59,7 @@ public final class SelfCheck {
     public static final int FCM_NONE = 0;
     public static final int FCM_CONNECTING = 1;
     public static final int FCM_CONNECTED = 2;
+    public static final int FCM_UNOBSERVABLE = 3;
     public static final String APP_PREFIX = "check.app.";
 
     public static final String APP_AUTO = "auto";
@@ -299,6 +301,16 @@ public final class SelfCheck {
                         : t("已持续 ", "Connected for ") + duration(now - since);
                 return new Verdict(Level.OK, t("已连接 ", "Connected to ") + remote + "\n" + age + "\n" + history, null);
             }
+            if (state == FCM_UNOBSERVABLE) {
+                String reason = remote != null
+                        ? t("检测到 GMS 本机回环连接 ", "GMS has a local loopback connection to ") + remote
+                        : t("近期仍有推送到达", "pushes were still received recently");
+                return new Verdict(Level.INFO,
+                        t("无法通过系统框架识别 FCM 连接（", "Cannot identify FCM connection from system framework (")
+                                + reason + t("）", ")") + "\n" + history,
+                        t("改写目标地址的透明代理（如 cgroup eBPF）或经代理走 443 端口时，系统框架无法识别原始连接；不影响推送，请以 FCM Diagnostics 和实际推送为准",
+                                "Transparent proxies that rewrite the destination (such as cgroup eBPF) or proxied port 443 connections hide the original endpoint from the system framework. Delivery is unaffected; verify with FCM Diagnostics and actual pushes."));
+            }
             String down = lastSeen > 0 ? t("，已断线约 ", "; disconnected for about ") + duration(now - lastSeen) : "";
             if (state == FCM_CONNECTING) {
                 return new Verdict(Level.WARN, t("正在连接 ", "Connecting to ") + remote + t("，尚未成功", "; not connected yet") + down + "\n" + history,
@@ -307,7 +319,7 @@ public final class SelfCheck {
             if (state == FCM_NONE) {
                 return new Verdict(Level.WARN, t("GMS 当前没有连接 FCM 服务器（5228–5230 端口，或 443 端口的 mtalk.google.com）", "GMS has no detected FCM connection (ports 5228–5230, or mtalk.google.com on port 443)")
                         + down + "\n" + history,
-                        t("刚亮屏或刚切换网络时可能正在重连，稍后再查；一直如此通常是网络问题。经代理走 443 端口时可能识别不到，以实际收到推送为准", "GMS may be reconnecting after wake-up or a network change. Check again shortly. A persistent failure usually indicates a network issue. Connections through a proxy on port 443 may not be detected; check actual push delivery."));
+                        t("刚亮屏或刚切换网络时可能正在重连，稍后再查；一直如此通常是网络问题。经代理走 443 端口，或使用改写目标地址的透明代理（如 cgroup eBPF）时可能识别不到，以 FCM Diagnostics 和实际推送为准", "GMS may be reconnecting after wake-up or a network change. Check again shortly. A persistent failure usually indicates a network issue. Proxied port 443 connections or transparent proxies that rewrite the destination (such as cgroup eBPF) may not be detected; check FCM Diagnostics and actual push delivery."));
             }
             return new Verdict(Level.UNKNOWN, t("无法检测", "Cannot detect"), null);
         }

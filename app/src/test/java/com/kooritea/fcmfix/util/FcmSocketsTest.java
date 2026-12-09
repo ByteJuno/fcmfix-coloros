@@ -71,4 +71,47 @@ public class FcmSocketsTest {
         socket.lastDataRecv = 45 * 60_000;
         assertTrue(FcmSockets.stall(socket).contains("45 分钟"));
     }
+
+    @Test public void detectsLoopbackProxyAndPrefersTokenRange() throws Exception {
+        Set<String> mtalk = new HashSet<>();
+        FcmSockets.Pick pick = FcmSockets.pick(Arrays.asList(
+                socket(InetDiag.TCP_ESTABLISHED, 40000, "127.0.0.1", 1080, GMS),
+                socket(InetDiag.TCP_ESTABLISHED, 40001, "127.128.0.1", 43210, GMS),
+                socket(InetDiag.TCP_ESTABLISHED, 40002, "127.128.0.2", 43211, 10200)), GMS, null, mtalk);
+        assertNull(pick.established);
+        assertNotNull(pick.loopback);
+        assertEquals("127.128.0.1:43210", FcmSockets.formatEndpoint(pick.loopback));
+
+        // Loopback on port 443 still counts as loopback rather than unknown 443 fallback.
+        pick = FcmSockets.pick(Arrays.asList(
+                socket(InetDiag.TCP_ESTABLISHED, 40003, "127.128.0.5", 443, GMS)), GMS, null, mtalk);
+        assertNull(pick.established);
+        assertNotNull(pick.loopback);
+        assertFalse(pick.unknownFallback);
+
+        // IPv6 loopback is also recognized and formatted with brackets.
+        pick = FcmSockets.pick(Arrays.asList(
+                socket(InetDiag.TCP_ESTABLISHED, 40004, "::1", 7890, GMS)), GMS, null, mtalk);
+        assertNull(pick.established);
+        assertNotNull(pick.loopback);
+        assertTrue(FcmSockets.formatEndpoint(pick.loopback).endsWith("]:7890"));
+
+        // Standard 5228 socket wins over loopback and does not record loopback in mtalk.
+        pick = FcmSockets.pick(Arrays.asList(
+                socket(InetDiag.TCP_ESTABLISHED, 40005, "127.128.0.1", 43210, GMS),
+                socket(InetDiag.TCP_ESTABLISHED, 40006, "142.250.101.188", 5228, GMS)), GMS, null, mtalk);
+        assertEquals(5228, pick.established.remotePort);
+        assertNull(pick.loopback);
+        assertFalse(mtalk.contains("127.128.0.1"));
+    }
+
+    @Test public void recentPushOnlyCountsAfterLastSeenWithinWindow() {
+        long now = 10_000_000L;
+        assertFalse(FcmSockets.hasRecentPush(0, 0, now));
+        assertTrue(FcmSockets.hasRecentPush(now - 60_000, 0, now));
+        assertTrue(FcmSockets.hasRecentPush(now - 60_000, now - 120_000, now));
+        assertFalse(FcmSockets.hasRecentPush(now - 120_000, now - 60_000, now));
+        assertFalse(FcmSockets.hasRecentPush(now - 60_000, now - 60_000, now));
+        assertFalse(FcmSockets.hasRecentPush(now - FcmSockets.RECENT_PUSH_MS - 1, 0, now));
+    }
 }

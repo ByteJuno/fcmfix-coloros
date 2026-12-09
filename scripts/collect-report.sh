@@ -112,6 +112,11 @@ report() {
     sockets=$(ss -tnie state established state syn-sent \
       '( dport = :5228 or dport = :5229 or dport = :5230 or dport = :443 )' | grep -A1 "uid:$gms_uid ")
     if [ -n "$sockets" ]; then echo "$sockets" | head -n 40; else echo "GMS 没有到 5228-5230 / 443 的连接"; fi
+    loopback=$(ss -tnie state established '( dst 127.0.0.0/8 or dst ::1 )' | grep -A1 "uid:$gms_uid ")
+    if [ -n "$loopback" ]; then
+      echo "-- GMS 本机回环连接（cgroup eBPF 等改写目标地址的透明代理会出现在这里）"
+      echo "$loopback" | head -n 20
+    fi
   else
     echo "-- 没有 ss，/proc/net/tcp*（端口 146C-146E 即 5228-5230）"
     cat /proc/net/tcp /proc/net/tcp6 | awk -v u="$gms_uid" '$8 == u && $3 ~ /:146[CDE]$/'

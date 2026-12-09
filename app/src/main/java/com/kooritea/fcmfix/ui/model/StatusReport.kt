@@ -127,7 +127,11 @@ class StatusReport private constructor(
         }
         if (!status.answered) return Summary(Level.UNKNOWN, t("系统框架没有响应", "The system framework did not respond"), null, null)
         val fcm = status.fcmVerdict(env.now, env.language).text.split("\n")
-        val detail = if (fcm.size >= 3) "FCM " + fcm[0] + " · " + fcm[1] + "\n" + fcm[2] else null
+        val detail = when {
+            fcm.size >= 3 -> "FCM " + fcm[0] + " · " + fcm[1] + "\n" + fcm[2]
+            status.fcmState == SelfCheck.FCM_UNOBSERVABLE -> fcm.joinToString("\n")
+            else -> null
+        }
         return Summary(Level.OK, t("一切正常", "All checks passed"), detail, okFooter())
     }
 

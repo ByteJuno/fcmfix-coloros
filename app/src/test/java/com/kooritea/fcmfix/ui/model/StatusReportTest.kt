@@ -61,6 +61,23 @@ class StatusReportTest {
     }
 
     @Test
+    fun unobservableFcmUnderTransparentProxyIsNotAProblem() {
+        val report = StatusReport.build(
+            env(),
+            healthy.copy(fcmState = SelfCheck.FCM_UNOBSERVABLE, fcmRemote = "127.128.0.1:43210", fcmSince = 0),
+        )
+        assertTrue(report.problems.isEmpty())
+        val fcmRow = report.rows.single { it.title == "FCM 连接（系统框架检测）" }
+        assertEquals(Level.INFO, fcmRow.level)
+        assertFalse(fcmRow.problem)
+        assertTrue(fcmRow.detail.contains("127.128.0.1:43210"))
+        val summary = report.summary()
+        assertEquals(Level.OK, summary.level)
+        assertEquals("一切正常", summary.title)
+        assertTrue(summary.detail.orEmpty().contains("127.128.0.1:43210"))
+    }
+
+    @Test
     fun missingScopeRowAsksLsposed() {
         val report = StatusReport.build(env(module = module.copy(missingScopes = listOf("com.oplus.battery"))), healthy)
         val scope = report.rows.single { it.title == "作用域" }

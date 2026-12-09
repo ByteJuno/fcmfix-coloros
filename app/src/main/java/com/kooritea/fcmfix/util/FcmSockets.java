@@ -19,6 +19,8 @@ public final class FcmSockets {
     public static final long SILENT_MS = 30 * 60_000;
     /** Consecutive RTO retransmissions of unacknowledged data. */
     public static final int STUCK_RETRANSMITS = 3;
+    /** Recent push window used as fallback when a transparent proxy hides GMS's FCM socket. */
+    public static final long RECENT_PUSH_MS = 30 * 60_000;
 
     /**
      * Why an established socket does not carry FCM, or null when it looks alive. The kernel can
@@ -38,10 +40,33 @@ public final class FcmSockets {
         return port >= 5228 && port <= 5230;
     }
 
-    /** The established FCM socket and, failing that, one still connecting on an FCM port. */
+    /**
+     * True when a push arrived after the last time a standard FCM socket was observed and within
+     * RECENT_PUSH_MS, indicating GMS is connected through a path sock_diag cannot classify.
+     */
+    public static boolean hasRecentPush(long lastPushAt, long lastSeen, long now) {
+        return lastPushAt > 0 && now >= lastPushAt && now - lastPushAt <= RECENT_PUSH_MS
+                && (lastSeen == 0 || lastPushAt > lastSeen);
+    }
+
+    public static String formatEndpoint(InetDiag.Socket socket) {
+        String host = socket.remote.getHostAddress();
+        return host.indexOf(':') >= 0
+                ? "[" + host + "]:" + socket.remotePort
+                : host + ":" + socket.remotePort;
+    }
+
+    private static boolean isTokenLoopback(InetDiag.Socket socket) {
+        byte[] address = socket.remote.getAddress();
+        return address.length == 4 && address[0] == 127 && (address[1] & 0x80) != 0;
+    }
+
+    /** The established FCM socket and, failing that, one still connecting or a local-proxy loopback socket. */
     public static final class Pick {
         public InetDiag.Socket established;
         public InetDiag.Socket connecting;
+        /** GMS has an established loopback socket (e.g. cgroup eBPF transparent proxy rewriting connect()). */
+        public InetDiag.Socket loopback;
         /** GMS has established 443 sockets, none to a known mtalk address. */
         public boolean unknownFallback;
     }
@@ -51,7 +76,7 @@ public final class FcmSockets {
         Pick pick = new Pick();
         for (InetDiag.Socket socket : sockets) {
             if (socket.uid != uid || !isFcmPort(socket.remotePort)) continue;
-            mtalk.add(socket.remote.getHostAddress());
+            if (!socket.remote.isLoopbackAddress()) mtalk.add(socket.remote.getHostAddress());
             // While GMS reconnects two sockets may coexist; keep following the current one.
             if (socket.state == InetDiag.TCP_ESTABLISHED
                     && (pick.established == null || socket.key().equals(currentKey))) pick.established = socket;
@@ -59,7 +84,16 @@ public final class FcmSockets {
         }
         if (pick.established != null) return pick;
         for (InetDiag.Socket socket : sockets) {
-            if (socket.uid != uid || socket.remotePort != FALLBACK_PORT || socket.state != InetDiag.TCP_ESTABLISHED) {
+            if (socket.uid != uid || socket.state != InetDiag.TCP_ESTABLISHED) {
+                continue;
+            }
+            if (socket.remote.isLoopbackAddress()) {
+                if (pick.loopback == null || (!isTokenLoopback(pick.loopback) && isTokenLoopback(socket))) {
+                    pick.loopback = socket;
+                }
+                continue;
+            }
+            if (socket.remotePort != FALLBACK_PORT) {
                 continue;
             }
             if (!mtalk.contains(socket.remote.getHostAddress())) {
@@ -68,7 +102,10 @@ public final class FcmSockets {
                 pick.established = socket;
             }
         }
-        if (pick.established != null) pick.unknownFallback = false;
+        if (pick.established != null) {
+            pick.unknownFallback = false;
+            pick.loopback = null;
+        }
         return pick;
     }
 }
