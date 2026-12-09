@@ -252,6 +252,11 @@ public class OplusProxyFix extends XposedModule {
     }
 
     public static void unfreeze(String target) {
+        unfreeze(target, com.kooritea.fcmfix.util.TargetUids.ALL_USERS);
+    }
+
+    /** Unfreezes the target in {@code userId}, or in every installed user when {@code userId < 0}. */
+    public static void unfreeze(String target, int userId) {
         Method method = sUnfreezeMethod;
         if (method == null) {
             return;
@@ -261,10 +266,14 @@ public class OplusProxyFix extends XposedModule {
             return;
         }
 
-        int uid = getTargetUidFromPackageName(target);
-        if (uid < 0) {
-            return;
+        int[] uids = resolveTargetUids(target, userId);
+        for (int uid : uids) {
+            unfreezeUid(method, receiver, target, uid);
         }
+    }
+
+    private static void unfreezeUid(Method method, Object receiver, String target, int uid) {
+        if (uid < 0) return;
 
         Object[] args = UnfreezeArguments.create(method.getParameterTypes(), uid);
         if (args == null) {
@@ -286,8 +295,23 @@ public class OplusProxyFix extends XposedModule {
     }
 
     public static void beginFcmDeliveryWindow(String target) {
-        int uid = getTargetUidFromPackageName(target);
-        if (uid < 0) return;
+        beginFcmDeliveryWindow(target, com.kooritea.fcmfix.util.TargetUids.ALL_USERS);
+    }
+
+    /**
+     * Opens the FCM delivery window for {@code target} in {@code userId}, or in every installed
+     * user when {@code userId < 0}. Using the broadcast's target user avoids waking a MultiApp
+     * clone when the primary user receives a push and vice versa.
+     */
+    public static void beginFcmDeliveryWindow(String target, int userId) {
+        int[] uids = resolveTargetUids(target, userId);
+        for (int uid : uids) {
+            beginFcmDeliveryWindowForUid(target, uid);
+        }
+    }
+
+    public static void beginFcmDeliveryWindowForUid(String target, int uid) {
+        if (target == null || uid < 0) return;
 
         sFcmDeliveryWindows.begin(uid, SystemClock.elapsedRealtime());
         sFcmDeliveryPackages.put(uid, target);

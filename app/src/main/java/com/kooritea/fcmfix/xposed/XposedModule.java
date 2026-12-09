@@ -363,6 +363,7 @@ public abstract class XposedModule {
                 if (index >= 0) {
                     int callerUid = (Integer) param.args[index];
                     String methodName = method.getName();
+                    int targetUid = -1;
                     // Validate the actual callee too, not only the Intent destination.
                     if ("isAppClassifyRestricted".equals(methodName)) {
                         if (!target.equals(param.args[1])) return false;
@@ -371,6 +372,7 @@ public abstract class XposedModule {
                         Object info = XposedHelpers.getObjectField(param.args[serviceIndex], "appInfo");
                         if (!(info instanceof android.content.pm.ApplicationInfo)
                                 || !target.equals(((android.content.pm.ApplicationInfo) info).packageName)) return false;
+                        targetUid = ((android.content.pm.ApplicationInfo) info).uid;
                     }
                     boolean gms = isGmsUid(callerUid);
                     String[] packages = context.getPackageManager().getPackagesForUid(callerUid);
@@ -379,7 +381,10 @@ public abstract class XposedModule {
                     boolean gcmBind = "isAllowStartFromBindService".equals(methodName)
                             && "bsgcm".equals(param.args[5]);
                     boolean trusted = FcmTrust.allowsService(intent.getAction(), gms, selfInWindow, gcmBind);
-                    if (trusted && gms) OplusProxyFix.beginFcmDeliveryWindow(target);
+                    if (trusted && gms) {
+                        if (targetUid >= 0) OplusProxyFix.beginFcmDeliveryWindowForUid(target, targetUid);
+                        else OplusProxyFix.beginFcmDeliveryWindow(target);
+                    }
                     if (!trusted) logOnce("FCM rejected: untrusted service sender uid=" + callerUid
                             + ", target=" + target + ", method=" + methodName);
                     return trusted;

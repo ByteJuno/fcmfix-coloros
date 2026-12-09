@@ -12,6 +12,7 @@ import com.kooritea.fcmfix.libxposed.XposedHelpers;
 
 import com.kooritea.fcmfix.util.IceboxUtils;
 import com.kooritea.fcmfix.util.FcmTrust;
+import com.kooritea.fcmfix.util.TargetUids;
 import com.kooritea.fcmfix.util.XposedUtils;
 
 import static com.kooritea.fcmfix.xposed.OplusHooks.runHook;
@@ -167,6 +168,7 @@ public class BroadcastFix extends XposedModule {
     protected void createBroadcastIntentHooker(int intentIndex, Method method, String stage) {
         printLog("hook target [" + stage + "]: " + describeMethod(method));
         final boolean entry = "entry".equals(stage);
+        final int userIdIndex = entry ? TargetUids.broadcastUserIdIndex(method.getParameterTypes()) : -1;
         XposedBridge.hookMethod(method, new XC_MethodHook() {
             @Override
             protected void beforeHookedMethod(MethodHookParam param) {
@@ -189,15 +191,18 @@ public class BroadcastFix extends XposedModule {
                     }
                     if (!allowed || intent == null || !FcmTrust.matches(intent.getAction(), target)) return;
                     if (entry) {
-                        printLog("FCM trusted sender: uid=" + callerUid + ", target=" + target, true);
+                        int userId = userIdIndex >= 0 && param.args[userIdIndex] instanceof Integer
+                                ? (Integer) param.args[userIdIndex] : TargetUids.ALL_USERS;
+                        printLog("FCM trusted sender: uid=" + callerUid + ", target=" + target
+                                + (userId != 0 ? ", userId=" + userId : ""), true);
                         SelfCheckCollector.recordPush(target);
-                        OplusProxyFix.beginFcmDeliveryWindow(target);
+                        OplusProxyFix.beginFcmDeliveryWindow(target, userId);
                         if (getBooleanConfig("includeIceBoxDisableApp", false)
                                 && !IceboxUtils.isAppEnabled(context, target)) {
                             // Bounded, best-effort activation. Never retain or replay a Binder call.
                             IceboxUtils.requestActivation(context, target);
                         }
-                        OplusProxyFix.unfreeze(target);
+                        OplusProxyFix.unfreeze(target, userId);
                     }
                     intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
                     // Framework AppOps arguments are deliberately left untouched.
