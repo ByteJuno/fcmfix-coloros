@@ -47,11 +47,21 @@ check() {
   fi
 }
 
-adb install -r "$APK"
+dismiss_permission_dialog() {
+  if adb shell dumpsys activity activities | grep -q "GrantPermissionsActivity"; then
+    adb shell input keyevent KEYCODE_BACK
+    sleep 1
+    adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity" > /dev/null
+    sleep 2
+  fi
+}
+
+adb install -r -g "$APK"
 adb logcat -c
 adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity"
 # The app list scan and the wait for LSPosed (3 s) both have to finish.
 sleep 10
+dismiss_permission_dialog
 shot 01_status; check launch
 
 tap 'Copy results'; shot 02_copied; check copy
@@ -85,6 +95,7 @@ adb shell cmd locale set-app-locales "$PKG" --user 0 --locales zh
 adb shell am force-stop "$PKG"
 adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity"
 sleep 6
+dismiss_permission_dialog
 tap 应用; shot 11_apps_zh; check persisted_language
 adb shell cmd locale set-app-locales "$PKG" --user 0 --locales en
 sleep 3

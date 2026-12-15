@@ -149,6 +149,55 @@ class StatusReportTest {
     }
 
     @Test
+    fun cloneNotificationIssuesSurfaceInAppVerdict() {
+        val cloneOff = AppVerdict.of(AppCheck(false, 1, 0, 10, true, false, 0, 0, cloneNotify = 0, cloneBlockedChannels = 0))
+        assertEquals(Level.FAIL, cloneOff.level)
+        assertEquals("分身通知已关闭", cloneOff.text)
+        assertTrue(cloneOff.attention)
+
+        val cloneMuted = AppVerdict.of(AppCheck(false, 1, 0, 10, true, false, 0, 0, cloneNotify = 1, cloneBlockedChannels = 2))
+        assertEquals(Level.WARN, cloneMuted.level)
+        assertEquals("分身 2 个通知类别已关闭", cloneMuted.text)
+        assertTrue(cloneMuted.attention)
+
+        val cloneHealthy = AppVerdict.of(AppCheck(false, 1, 0, 10, true, false, 0, 0, cloneNotify = 1, cloneBlockedChannels = 0))
+        assertEquals(Level.OK, cloneHealthy.level)
+        assertNull(cloneHealthy.text)
+        assertFalse(cloneHealthy.attention)
+    }
+
+    @Test
+    fun warningFcmRowOffersReconnectAndVpnKeepAliveAdvice() {
+        val disconnectedWithVpn = healthy.copy(
+            fcmState = SelfCheck.FCM_NONE,
+            fcmRemote = null,
+            events = listOf("10-09 00:01:00 网络：VPN"),
+        )
+        val row = StatusReport.build(env(sdk = 36), disconnectedWithVpn).rows
+            .single { it.title == "FCM 连接（系统框架检测）" }
+        assertEquals(RowAction.ReconnectFcm, row.action)
+        assertTrue(row.hint.orEmpty().contains("重连 FCM"))
+        assertTrue(row.hint.orEmpty().contains("VPN/代理"))
+
+        // Without VPN context, no VPN advice is added; healthy row has no reconnect action.
+        val healthyRow = StatusReport.build(env(sdk = 36), healthy).rows
+            .single { it.title == "FCM 连接（系统框架检测）" }
+        assertNull(healthyRow.action)
+        assertNull(healthyRow.hint)
+
+        val disconnectedNoVpn = healthy.copy(fcmState = SelfCheck.FCM_NONE, fcmRemote = null, events = emptyList())
+        val noVpnRow = StatusReport.build(env(sdk = 36), disconnectedNoVpn).rows
+            .single { it.title == "FCM 连接（系统框架检测）" }
+        assertEquals(RowAction.ReconnectFcm, noVpnRow.action)
+        assertFalse(noVpnRow.hint.orEmpty().contains("VPN/代理"))
+
+        // Android 13 does not support authenticated reconnect broadcasts.
+        val oldSdkRow = StatusReport.build(env(sdk = 33), disconnectedNoVpn).rows
+            .single { it.title == "FCM 连接（系统框架检测）" }
+        assertNull(oldSdkRow.action)
+    }
+
+    @Test
     fun eventsAreGroupedByDayNewestFirst() {
         val status = healthy.copy(
             events = listOf("…（更早的 3 条已删除）", "10-08 23:59:01 熄屏", "10-09 00:01:02 FCM 断线"),

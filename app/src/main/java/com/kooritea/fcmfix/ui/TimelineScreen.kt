@@ -50,7 +50,7 @@ import com.kooritea.fcmfix.ui.theme.eventColor
 import com.kooritea.fcmfix.util.SelfCheck.EventKind
 
 enum class EventFilter(val labelRes: Int, val kinds: Set<EventKind>) {
-    FCM(R.string.event_fcm, setOf(EventKind.FCM_UP, EventKind.FCM_RECONNECT, EventKind.FCM_DOWN)),
+    FCM(R.string.event_fcm, setOf(EventKind.FCM_UP, EventKind.FCM_RECONNECT, EventKind.FCM_DOWN, EventKind.FCM_INFO)),
     NETWORK(R.string.event_network, setOf(EventKind.NETWORK)),
     DEVICE(R.string.event_device, setOf(EventKind.SCREEN, EventKind.DOZE)),
     PUSH(R.string.push, setOf(EventKind.PUSH)),

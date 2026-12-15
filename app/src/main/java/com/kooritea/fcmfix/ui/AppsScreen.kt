@@ -121,10 +121,16 @@ fun pushText(lastPush: Long): String = stringResource(R.string.push_received, Lo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: Modifier = Modifier) {
+fun AppsTab(
+    state: AppUiState,
+    actions: AppActions,
+    nav: Navigation,
+    modifier: Modifier = Modifier,
+    filter: AppFilter = AppFilter.ALL,
+    onFilterChange: (AppFilter) -> Unit = {},
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
-    var filter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
     val items = remember(state.apps, state.config, state.report) { appItems(state) }
     val shown = remember(items, query, filter) { items.filter { filter.matches(it) && it.matches(query) } }
     val editable = state.config != null
@@ -191,7 +197,7 @@ fun AppsTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: M
                     )
                 }
                 item {
-                    FilterRow(filter, items) { filter = it }
+                    FilterRow(filter, items, onFilterChange)
                 }
                 if (state.apps != null && shown.isNotEmpty()) {
                     item { NoteText(stringResource(R.string.apps_count, shown.size, items.size)) }
@@ -361,6 +367,10 @@ fun AppDetailContent(
             SectionHeader(stringResource(R.string.since_boot))
             GroupCard {
                 DetailRow(verdict.notify.level, stringResource(R.string.notifications), verdict.notify.text, verdict.notify.hint)
+                verdict.cloneNotify?.let {
+                    RowDivider()
+                    DetailRow(it.level, stringResource(R.string.clone_notifications), it.text, it.hint)
+                }
                 verdict.bucket?.let {
                     RowDivider()
                     DetailRow(it.level, stringResource(R.string.standby_bucket), it.text.substringAfter(item.language.text("待机分组：", "Standby bucket: ")), it.hint)

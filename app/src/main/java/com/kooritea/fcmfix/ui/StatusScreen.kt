@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,9 +38,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -54,6 +58,7 @@ import com.kooritea.fcmfix.ui.model.RowKind
 import com.kooritea.fcmfix.ui.model.Summary
 import com.kooritea.fcmfix.ui.theme.levelColor
 import com.kooritea.fcmfix.util.SelfCheck.Level
+import kotlinx.coroutines.launch
 
 /** A page's rows as cards: each section's checks share one card; notes stand alone. */
 sealed interface Block {
@@ -88,9 +93,20 @@ fun blocks(rows: List<Row>): List<Block> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatusTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: Modifier = Modifier) {
+fun StatusTab(
+    state: AppUiState,
+    actions: AppActions,
+    nav: Navigation,
+    modifier: Modifier = Modifier,
+    onOpenApps: (AppFilter) -> Unit = {},
+) {
     val report = state.report
     var systemExpanded by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val overviewBlocks = remember(report) {
+        report?.let { blocks(it.rows(Page.OVERVIEW).filterNot { row -> row.technical }) }.orEmpty()
+    }
     TabScaffold(
         title = { Text("FCMFix") },
         modifier = modifier,
@@ -104,11 +120,30 @@ fun StatusTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier:
             onRefresh = actions::refreshStatus,
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item { SummaryCard(if (state.loading) null else report?.summary()) }
                 if (report == null || state.loading) return@LazyColumn
-                item { StatusMetrics(state) }
-                for (block in blocks(report.rows(Page.OVERVIEW).filterNot { it.technical })) {
+                item {
+                    val firstProblemBlock = overviewBlocks.indexOfFirst { block ->
+                        block is Block.Checks && block.rows.any { it.problem }
+                    }
+                    StatusMetrics(
+                        state = state,
+                        onOpenAllowed = { count -> onOpenApps(if (count == 0) AppFilter.FCM else AppFilter.ALLOWED) },
+                        onOpenHooks = {
+                            if (overviewBlocks.isNotEmpty()) scope.launch { listState.animateScrollToItem(2) }
+                        },
+                        onOpenAttention = {
+                            when {
+                                firstProblemBlock >= 0 -> scope.launch { listState.animateScrollToItem(2 + firstProblemBlock) }
+                                report.status.apps.isNullOrEmpty() -> onOpenApps(AppFilter.FCM)
+                                report.problems.any { it.page == Page.APPS } || appItems(state).any { it.attention } ->
+                                    onOpenApps(AppFilter.ATTENTION)
+                            }
+                        },
+                    )
+                }
+                for (block in overviewBlocks) {
                     when (block) {
                         is Block.Header -> item { SectionHeader(block.title) }
                         is Block.Note -> item { NoteText(block.text) }
@@ -194,35 +229,51 @@ fun SummaryCard(summary: Summary?, modifier: Modifier = Modifier) {
     }
 }
 
+private data class MetricEntry(val labelRes: Int, val value: Int?, val onClick: (() -> Unit)?)
+
 @Composable
-private fun StatusMetrics(state: AppUiState) {
+private fun StatusMetrics(
+    state: AppUiState,
+    onOpenAllowed: (Int?) -> Unit,
+    onOpenHooks: () -> Unit,
+    onOpenAttention: () -> Unit,
+) {
     val status = state.report?.status
     val hooks = status?.hooks?.values?.sumOf { it.active?.size ?: 0 }
     val allowed = state.config?.let { config -> state.apps?.count { config.allows(it.packageName, it.includeFcm) } }
+    val problems = state.report?.problems?.size
+    val hasAttentionTarget = (problems ?: 0) > 0 || appItems(state).any { it.attention }
     val metrics = listOf(
-        R.string.metric_allowed to allowed,
-        R.string.metric_hooks to if (status?.answered == true) hooks else null,
-        R.string.metric_attention to state.report?.problems?.size,
+        MetricEntry(R.string.metric_allowed, allowed, onClick = if (state.apps != null) ({ onOpenAllowed(allowed) }) else null),
+        MetricEntry(R.string.metric_hooks, if (status?.answered == true) hooks else null, onClick = if (status?.answered == true) onOpenHooks else null),
+        MetricEntry(R.string.metric_attention, problems, onClick = if (hasAttentionTarget) onOpenAttention else null),
     )
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         if (maxWidth / LocalDensity.current.fontScale < 300.dp) {
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright, CardShape).padding(16.dp)) {
-                metrics.forEach { (label, value) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        Text(value?.toString() ?: "—", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.fillMaxWidth().clip(CardShape).background(MaterialTheme.colorScheme.surfaceBright, CardShape).padding(vertical = 8.dp)) {
+                metrics.forEach { entry ->
+                    val clickModifier = entry.onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier
+                    Row(
+                        Modifier.fillMaxWidth().then(clickModifier).padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(entry.labelRes), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(entry.value?.toString() ?: "—", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         } else {
+            val shape = RoundedCornerShape(16.dp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                metrics.forEach { (label, value) ->
+                metrics.forEach { entry ->
+                    val clickModifier = entry.onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier
                     Column(
-                        Modifier.weight(1f).background(MaterialTheme.colorScheme.surfaceBright, RoundedCornerShape(16.dp))
+                        Modifier.weight(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceBright, shape)
+                            .then(clickModifier)
                             .padding(horizontal = 12.dp, vertical = 16.dp),
                     ) {
-                        Text(value?.toString() ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(entry.value?.toString() ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(entry.labelRes), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

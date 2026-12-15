@@ -41,8 +41,12 @@ final class SelfCheckCollector {
     }
 
     static void recordPush(String packageName) {
+        recordPush(packageName, 0);
+    }
+
+    static void recordPush(String packageName, int userId) {
         PUSHES.record(packageName, System.currentTimeMillis());
-        FcmConnectionMonitor.push(packageName);
+        FcmConnectionMonitor.push(userId > 0 ? packageName + "（分身）" : packageName);
     }
 
     static void collect(Context context, ConfigSnapshot config, Bundle out) {
@@ -88,6 +92,7 @@ final class SelfCheckCollector {
         }
         Set<String> running = runningPackages(context);
         Object notifications = notificationService();
+        int[] secondaryUsers = secondaryUsers();
         ArrayList<String> apps = new ArrayList<>();
         for (String name : allowed) {
             if (apps.size() >= MAX_APPS) break;
@@ -103,6 +108,7 @@ final class SelfCheckCollector {
             app.putBoolean(SelfCheck.APP_AUTO, !config.allowList.contains(name));
             app.putInt(SelfCheck.APP_NOTIFY, notificationsEnabled(notifications, name, info.uid));
             app.putInt(SelfCheck.APP_BLOCKED_CHANNELS, blockedChannels(notifications, name, info.uid));
+            addCloneNotificationStatus(app, notifications, name, info.uid, secondaryUsers);
             app.putInt(SelfCheck.APP_BUCKET, standbyBucket(context, name));
             app.putBoolean(SelfCheck.APP_STOPPED, (info.flags & ApplicationInfo.FLAG_STOPPED) != 0);
             app.putBoolean(SelfCheck.APP_RUNNING, running.contains(name));
@@ -211,6 +217,42 @@ final class SelfCheckCollector {
         } catch (Throwable e) {
             XposedModule.logOnce("Self-check notification state unavailable: " + e);
             return SelfCheck.UNKNOWN;
+        }
+    }
+
+    private static int[] secondaryUsers() {
+        int[] all = OplusHooks.allUserIds();
+        int count = 0;
+        for (int id : all) if (id > 0) count++;
+        if (count == 0) return new int[0];
+        int[] result = new int[count];
+        int i = 0;
+        for (int id : all) if (id > 0) result[i++] = id;
+        return result;
+    }
+
+    /** Reports worst-case clone notification state across secondary users (e.g. ColorOS MultiApp 999). */
+    private static void addCloneNotificationStatus(Bundle app, Object notifications, String name,
+                                                   int primaryUid, int[] secondaryUsers) {
+        if (secondaryUsers.length == 0) return;
+        int cloneNotify = SelfCheck.UNKNOWN;
+        int cloneBlocked = 0;
+        boolean foundBlocked = false;
+        for (int userId : secondaryUsers) {
+            int cloneUid = OplusHooks.lookupPackageUidForUser(name, userId);
+            if (cloneUid < 0 || cloneUid == primaryUid) continue;
+            int notify = notificationsEnabled(notifications, name, cloneUid);
+            if (notify == 0) cloneNotify = 0;
+            else if (notify > 0 && cloneNotify != 0) cloneNotify = 1;
+            int blocked = blockedChannels(notifications, name, cloneUid);
+            if (blocked >= 0) {
+                cloneBlocked += blocked;
+                foundBlocked = true;
+            }
+        }
+        if (cloneNotify != SelfCheck.UNKNOWN) {
+            app.putInt(SelfCheck.APP_CLONE_NOTIFY, cloneNotify);
+            app.putInt(SelfCheck.APP_CLONE_BLOCKED_CHANNELS, foundBlocked ? cloneBlocked : SelfCheck.UNKNOWN);
         }
     }
 

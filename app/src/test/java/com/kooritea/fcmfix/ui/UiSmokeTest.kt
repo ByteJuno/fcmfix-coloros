@@ -42,6 +42,7 @@ class UiSmokeTest {
         override fun setAutoAllow(enabled: Boolean) { calls += "auto $enabled" }
         override fun allowAllFcm() { calls += "allowAll" }
         override fun requestScope(scopes: List<String>) { calls += "scope $scopes" }
+        override fun reconnectFcm() { calls += "reconnect" }
         override fun startExport() { calls += "export" }
         override fun refreshStatus() { calls += "refresh" }
     }
@@ -180,5 +181,22 @@ class UiSmokeTest {
         scrollTo("版本与系统设置")
         compose.onNodeWithText("版本与系统设置").assertIsDisplayed()
         org.junit.Assert.assertTrue(state.report!!.toText().contains("display=PLK110"))
+    }
+
+    @Test
+    fun statusMetricsOpenAllowedAppsFilter() {
+        show(Samples.healthy())
+        compose.onNodeWithText("放行应用").performClick()
+        compose.onNodeWithText("Telegram").assertIsDisplayed()
+        compose.onAllNodesWithText("WhatsApp").assertCountEquals(0)
+    }
+
+    @Test
+    fun stalledFcmRowTriggersReconnectAction() {
+        val actions = Recorder()
+        show(Samples.problems(), actions = actions)
+        scrollTo("FCM 连接（系统框架检测）")
+        compose.onNodeWithText("FCM 连接（系统框架检测）").performClick()
+        assertEquals(listOf("reconnect"), actions.calls)
     }
 }

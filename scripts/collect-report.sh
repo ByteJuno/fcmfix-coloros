@@ -124,6 +124,9 @@ report() {
   echo "-- 网络（GMS 使用的 netId 见 FCM Diagnostics 的 GcmNetwork{…}）"
   dumpsys connectivity | grep -E "Active default network|^ *NetworkAgentInfo\{" | cut -c1-240 | head -n 12
   dumpsys netpolicy | grep -E "UID=$gms_uid " | head -n 5
+  echo "-- Android 原生 eBPF / 防火墙（BpfNetMaps / network_management）"
+  dumpsys connectivity | grep -E "BpfNetMaps|mConfigurationMap|mUidOwnerMap|BACKGROUND|OEM_DENY|(^|[^0-9])$gms_uid([^0-9]|$)" | head -n 40
+  dumpsys network_management | grep -E "Firewall|chain|(^|[^0-9])$gms_uid([^0-9]|$)" | head -n 30
   # A local proxy's TUN (Clash/Surfing use 198.18.0.0/15) can hold GMS's socket open after the
   # proxy stops or its upstream dies; the socket's local address above then shows 198.18.x.
   echo "-- TUN 接口（本机代理）"

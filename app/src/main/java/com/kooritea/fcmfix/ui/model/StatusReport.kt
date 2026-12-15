@@ -17,6 +17,7 @@ sealed interface RowAction {
     data class RequestScope(val scopes: List<String>) : RowAction
     data class AppDetails(val packageName: String) : RowAction
     data object FcmDiagnostics : RowAction
+    data object ReconnectFcm : RowAction
 }
 
 data class Row(
@@ -71,13 +72,26 @@ class ReportEnv(
 /** The top of the status tab: the first problem, or the FCM connection when all is well. */
 data class Summary(val level: Level, val title: String, val detail: String?, val footer: String?)
 
-/** Notification and standby-bucket verdicts of an allowed app; level is the worse of the two. */
-class AppVerdict private constructor(val level: Level, val notify: Verdict, val bucket: Verdict?) {
+/** Notification, clone notification, and standby-bucket verdicts of an allowed app; level is the worst of them. */
+class AppVerdict private constructor(
+    val level: Level,
+    val notify: Verdict,
+    val bucket: Verdict?,
+    val cloneNotify: Verdict?,
+) {
     /** What the app row shows besides pushes, or null when all is well. */
     val text: String?
-        get() = if (level == Level.OK) null else notify.text + (bucket?.let { " · " + it.text } ?: "")
+        get() = if (level == Level.OK) null else listOfNotNull(
+            notify.text.takeIf { notify.level != Level.OK || bucket != null },
+            cloneNotify?.takeIf { it.level != Level.OK }?.text,
+            bucket?.text,
+        ).joinToString(" · ")
 
-    val hint: String? get() = notify.hint ?: bucket?.hint
+    val hint: String?
+        get() = listOfNotNull(notify, cloneNotify, bucket)
+            .filter { it.hint != null }
+            .minByOrNull { rank(it.level) }
+            ?.hint
 
     /** Counted under "需要注意". */
     val attention: Boolean get() = level == Level.FAIL || level == Level.WARN
@@ -86,10 +100,12 @@ class AppVerdict private constructor(val level: Level, val notify: Verdict, val 
         fun of(app: AppCheck, language: ReportLanguage = ReportLanguage(Locale.SIMPLIFIED_CHINESE)): AppVerdict {
             val checks = SelfCheck.forLanguage(language.locale.language)
             val notify = checks.appNotify(app.notify, app.blockedChannels, app.auto)
+            val cloneNotify = checks.cloneNotify(app.cloneNotify, app.cloneBlockedChannels, app.auto)
             val bucket = checks.appBucket(app.bucket)
             var level = notify.level
+            if (cloneNotify != null && rank(cloneNotify.level) < rank(level)) level = cloneNotify.level
             if (bucket != null && rank(bucket.level) < rank(level)) level = bucket.level
-            return AppVerdict(level, notify, bucket)
+            return AppVerdict(level, notify, bucket, cloneNotify)
         }
 
         internal fun rank(level: Level): Int = when (level) {
@@ -157,7 +173,7 @@ class StatusReport private constructor(
                 RowKind.CHECK -> {
                     text.append('\n').append(markOf(row.level)).append(' ').append(row.title).append(t("：", ": "))
                         .append(row.detail.replace("\n", t("；", "; ")))
-                    row.hint?.let { text.append("\n  → ").append(it) }
+                    row.hint?.let { text.append("\n  → ").append(it.replace("\n", "\n  → ")) }
                     row.copyExtra?.let { text.append("\n  ").append(it) }
                 }
             }
@@ -216,7 +232,7 @@ class StatusReport private constructor(
 
             section(t("Google 服务", "Google services"))
             if (status.answered) {
-                add(t("FCM 连接（系统框架检测）", "FCM connection (system check)"), status.fcmVerdict(env.now, env.language))
+                addFcmRow()
                 add(t("GMS 联网策略", "GMS network policy"), checks.gmsPolicy(status.gmsPolicy))
                 add(t("GMS 待机分组", "GMS standby bucket"), checks.gmsBucket(status.gmsBucket))
                 add(t("GMS 电池优化白名单", "GMS battery optimization allowlist"), checks.gmsDoze(status.gmsDoze))
@@ -260,6 +276,29 @@ class StatusReport private constructor(
         }
 
         private fun add(title: String, verdict: Verdict) = add(verdict.level, title, verdict.text, verdict.hint)
+
+        private fun addFcmRow() {
+            val verdict = status.fcmVerdict(env.now, env.language)
+            val action = if (verdict.level == Level.WARN && env.sdkInt >= 34) RowAction.ReconnectFcm else null
+            val hints = mutableListOf<String>()
+            verdict.hint?.let { hints += it }
+            if (action != null) {
+                hints += t("点击此处可请求 GMS 立即重连 FCM", "Tap here to ask GMS to reconnect FCM now.")
+            }
+            if (verdict.level == Level.WARN && status.hasVpnContext()) {
+                hints += t(
+                    "检测到曾使用 VPN/代理：请确认代理应用本身已允许完全后台运行并关闭电池优化，且未丢弃 GMS 长连接",
+                    "VPN/proxy detected: make sure the proxy app allows unrestricted background activity with battery optimization off and does not drop GMS connections.",
+                )
+            }
+            add(
+                verdict.level,
+                t("FCM 连接（系统框架检测）", "FCM connection (system check)"),
+                verdict.text,
+                hints.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+                action = action,
+            )
+        }
 
         private fun addScopeRow(module: ModuleInfo) {
             val missing = module.missingScopes

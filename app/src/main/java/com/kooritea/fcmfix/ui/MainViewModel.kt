@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.kooritea.fcmfix.ui.data.AppIcons
+import com.kooritea.fcmfix.ui.data.ConfigSaver
 import com.kooritea.fcmfix.ui.data.ConfigStore
 import com.kooritea.fcmfix.ui.data.InstalledApp
 import com.kooritea.fcmfix.ui.data.InstalledApps
@@ -137,6 +138,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
 
     private var refreshJob: Job? = null
     private var delayedRefresh: Job? = null
+    private val configSaver = ConfigSaver(
+        scope = viewModelScope,
+        persist = { next ->
+            val service = (connection.value as? ModuleConnection.State.Bound)?.service
+                ?: throw IllegalStateException(app.getString(R.string.config_inactive))
+            ConfigStore.save(app, service, next)
+        },
+        onSaved = { _, live ->
+            if (!live) message(app.getString(R.string.config_saved_reboot))
+            refreshSoon()
+        },
+        onError = { rollback, e ->
+            Log.e(TAG, "updateConfig", e)
+            if (rollback != null) mutableConfig.value = rollback
+            mutableConfigError.value = e.message ?: e.toString()
+        },
+    )
 
     init {
         ModuleConnection.start()
@@ -144,12 +162,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
             connection.collect { state ->
                 when (state) {
                     is ModuleConnection.State.Bound -> {
-                        mutableConfig.value = withContext(Dispatchers.IO) { loadConfig(state.service) }
+                        val loaded = withContext(Dispatchers.IO) { loadConfig(state.service) }
+                        configSaver.reset(loaded)
+                        mutableConfig.value = loaded
                         // The answer so far was compared with no config; ask again.
                         refreshJob?.join()
                         refreshStatus()
                     }
-                    ModuleConnection.State.Missing -> mutableConfig.value = null
+                    ModuleConnection.State.Missing -> {
+                        configSaver.reset(null)
+                        mutableConfig.value = null
+                    }
                     ModuleConnection.State.Connecting -> Unit
                 }
             }
@@ -171,7 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
             mutableRefreshing.value = true
             try {
                 val bundle = StatusQuery.query(app)
-                val local = mutableConfig.value?.let { LocalConfig(it.allowList.size, it.autoAllowFcm) }
+                val local = (configSaver.committed ?: mutableConfig.value)?.let { LocalConfig(it.allowList.size, it.autoAllowFcm) }
                 answer.value = Answer(StatusSnapshot.from(bundle), local)
             } finally {
                 mutableRefreshing.value = false
@@ -253,7 +276,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         updateConfig { it.copy(allowList = it.allowList + fcm) }
     }
 
-    /** Writes synchronously like before: each change is one small binder call to LSPosed. */
+    /** Updates UI optimistically and persists sequentially off the main thread. */
     private fun updateConfig(change: (ModuleConfig) -> ModuleConfig) {
         val service = (connection.value as? ModuleConnection.State.Bound)?.service
         val current = mutableConfig.value
@@ -266,15 +289,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         }
         val next = change(current)
         if (next == current) return
-        try {
-            val live = ConfigStore.save(app, service, next)
-            mutableConfig.value = next
-            if (!live) message(app.getString(R.string.config_saved_reboot))
-            refreshSoon()
-        } catch (e: Throwable) {
-            Log.e(TAG, "updateConfig", e)
-            mutableConfigError.value = e.message ?: e.toString()
-        }
+        mutableConfig.value = next
+        configSaver.submit(next)
     }
 
     fun dismissConfigError() {
@@ -299,6 +315,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         } catch (e: Throwable) {
             Log.w(TAG, "requestScope", e)
             message(app.getString(R.string.scope_failed))
+        }
+    }
+
+    override fun reconnectFcm() {
+        viewModelScope.launch {
+            val sent = StatusQuery.reconnectFcm(app)
+            if (sent) {
+                message(app.getString(R.string.reconnect_sent))
+                delay(3500)
+                refreshJob?.join()
+                refreshStatus()
+            } else {
+                message(app.getString(R.string.reconnect_failed))
+            }
         }
     }
 

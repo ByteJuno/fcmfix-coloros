@@ -24,6 +24,8 @@
     <string name="self_check">FCMFix 自查</string>
     <string name="copied">已复制</string>
     <string name="diagnostics_unavailable">无法打开 FCM Diagnostics</string>
+    <string name="reconnect_sent">已请求 GMS 重连 FCM，稍后自动刷新</string>
+    <string name="reconnect_failed">无法触发重连，请打开下方 FCM Diagnostics 手动点击 Reconnect</string>
     <string name="app_settings_unavailable">无法打开应用设置</string>
     <string name="link_unavailable">无法打开链接</string>
     <string name="filter_all">全部</string>
@@ -43,6 +45,7 @@
     <string name="allow">放行</string>
     <string name="since_boot">开机以来</string>
     <string name="notifications">通知</string>
+    <string name="clone_notifications">分身通知</string>
     <string name="standby_bucket">待机分组</string>
     <string name="push">推送</string>
     <string name="push_none">还没有收到推送</string>

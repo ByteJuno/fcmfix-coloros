@@ -24,6 +24,8 @@
     <string name="self_check">FCMFix self-check</string>
     <string name="copied">Copied</string>
     <string name="diagnostics_unavailable">Cannot open FCM Diagnostics</string>
+    <string name="reconnect_sent">Requested GMS to reconnect FCM. Refreshing shortly…</string>
+    <string name="reconnect_failed">Could not trigger reconnect. Open FCM Diagnostics below and tap Reconnect.</string>
     <string name="app_settings_unavailable">Cannot open app settings</string>
     <string name="link_unavailable">Cannot open link</string>
     <string name="filter_all">All</string>
@@ -43,6 +45,7 @@
     <string name="allow">Allow</string>
     <string name="since_boot">Since boot</string>
     <string name="notifications">Notifications</string>
+    <string name="clone_notifications">Clone notifications</string>
     <string name="standby_bucket">Standby bucket</string>
     <string name="push">Push</string>
     <string name="push_none">No pushes received yet</string>

@@ -37,7 +37,8 @@ public class OplusProxyFix extends XposedModule {
             "com.android.server.am.BroadcastProxyAction";
     private static final String OPLUS_HANS_MANAGER =
             "com.android.server.am.OplusHansManager";
-    private static final long FCM_DELIVERY_WINDOW_MS = 20_000L;
+    private static final long FCM_DELIVERY_WINDOW_MS =
+            com.kooritea.fcmfix.util.FcmDeliveryWindow.INITIAL_MS;
 
     /**
      * ColorOS can unfreeze an FCM target, deliver the broadcast and freeze it again about
@@ -317,6 +318,15 @@ public class OplusProxyFix extends XposedModule {
         sFcmDeliveryPackages.put(uid, target);
         printLog("Oplus FCM delivery window: pkg=" + target + ", uid=" + uid
                 + ", duration=" + FCM_DELIVERY_WINDOW_MS + "ms", true);
+    }
+
+    static void extendFcmDeliveryWindowIfActive(String target, int uid) {
+        if (uid < 0) return;
+        if (sFcmDeliveryWindows.extendIfActive(uid, SystemClock.elapsedRealtime())) {
+            printLog("Oplus FCM delivery window extended: pkg="
+                    + (target != null ? target : getFcmDeliveryPackage(uid))
+                    + ", uid=" + uid, true);
+        }
     }
 
     static boolean isInFcmDeliveryWindow(int uid) {

@@ -21,6 +21,8 @@ data class AppCheck(
     val stopped: Boolean,
     val lastPush: Long,
     val pushCount: Long,
+    val cloneNotify: Int = SelfCheck.UNKNOWN,
+    val cloneBlockedChannels: Int = SelfCheck.UNKNOWN,
 )
 
 /**
@@ -63,6 +65,9 @@ data class StatusSnapshot(
         fcmLastSeen, fcmMonitorStart, now,
     )
 
+    fun hasVpnContext(): Boolean =
+        fcmRemote?.contains("VPN") == true || events?.any { it.contains("${SelfCheck.EVENT_NETWORK}：VPN") } == true
+
     companion object {
         val PROCESSES = listOf("android" to "系统框架", "com.oplus.battery" to "电池")
 
@@ -80,6 +85,8 @@ data class StatusSnapshot(
                     stopped = app.getBoolean(SelfCheck.APP_STOPPED),
                     lastPush = app.getLong(SelfCheck.APP_LAST_PUSH),
                     pushCount = app.getLong(SelfCheck.APP_PUSH_COUNT),
+                    cloneNotify = app.getInt(SelfCheck.APP_CLONE_NOTIFY, SelfCheck.UNKNOWN),
+                    cloneBlockedChannels = app.getInt(SelfCheck.APP_CLONE_BLOCKED_CHANNELS, SelfCheck.UNKNOWN),
                 )
             }
             return StatusSnapshot(

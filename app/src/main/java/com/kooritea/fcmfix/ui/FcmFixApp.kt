@@ -99,6 +99,7 @@ interface AppActions {
     fun setIceBox(enabled: Boolean)
     fun allowAllFcm()
     fun requestScope(scopes: List<String>)
+    fun reconnectFcm()
     fun copyText(): String?
     fun startExport()
     fun export(packageName: String?)
@@ -113,6 +114,7 @@ interface AppActions {
         override fun setIceBox(enabled: Boolean) = Unit
         override fun allowAllFcm() = Unit
         override fun requestScope(scopes: List<String>) = Unit
+        override fun reconnectFcm() = Unit
         override fun copyText(): String? = null
         override fun startExport() = Unit
         override fun export(packageName: String?) = Unit
@@ -260,6 +262,7 @@ fun FcmFixScreen(
     startInSettings: Boolean = false,
 ) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
+    var appFilter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
     var settings by rememberSaveable { mutableStateOf(startInSettings) }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -328,8 +331,18 @@ fun FcmFixScreen(
     ) { padding ->
         val modifier = Modifier.padding(padding)
         when (tab) {
-            Tab.STATUS -> StatusTab(state, actions, nav, modifier)
-            Tab.APPS -> AppsTab(state, actions, nav, modifier)
+            Tab.STATUS -> StatusTab(
+                state, actions, nav, modifier,
+                onOpenApps = { selected ->
+                    appFilter = selected
+                    tab = Tab.APPS
+                },
+            )
+            Tab.APPS -> AppsTab(
+                state, actions, nav, modifier,
+                filter = appFilter,
+                onFilterChange = { appFilter = it },
+            )
             Tab.TIMELINE -> TimelineTab(state, actions, nav, modifier)
         }
     }
@@ -359,6 +372,7 @@ class Navigation(
                 ),
                 context.getString(R.string.diagnostics_unavailable),
             )
+            RowAction.ReconnectFcm -> actions.reconnectFcm()
         }
     }
 

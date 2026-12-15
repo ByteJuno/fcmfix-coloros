@@ -65,6 +65,7 @@ class ReportLanguage(val locale: Locale) {
             "更早的 " to "Earlier entries: ",
             " 条已丢弃" to " discarded",
             " 条已删除" to " discarded",
+            "（分身）" to " (clone)",
             "（" to " (",
             "）" to ")",
             "，" to ", ",

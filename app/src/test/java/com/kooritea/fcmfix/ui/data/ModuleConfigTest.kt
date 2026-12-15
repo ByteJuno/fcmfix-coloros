@@ -1,9 +1,16 @@
 package com.kooritea.fcmfix.ui.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class ModuleConfigTest {
     @Test
@@ -49,5 +56,54 @@ class ModuleConfigTest {
         val unticked = config.withAllowed("a", includeFcm = true, allowed = false)
         assertTrue(unticked.allowList.isEmpty())
         assertEquals(setOf("a"), unticked.excludeList)
+    }
+
+    @Test
+    fun configSaverCoalescesRapidEditsAndRollsBackOnError() = runBlocking {
+        val persisted = mutableListOf<ModuleConfig>()
+        val firstEntered = CompletableDeferred<Unit>()
+        val allowFirstFinish = CountDownLatch(1)
+        val secondSaved = CompletableDeferred<Unit>()
+        val saver = ConfigSaver(
+            scope = this,
+            ioDispatcher = Dispatchers.IO,
+            persist = { config ->
+                persisted += config
+                if (persisted.size == 1) {
+                    firstEntered.complete(Unit)
+                    allowFirstFinish.await(5, TimeUnit.SECONDS)
+                }
+                true
+            },
+            onSaved = { _, _ -> if (persisted.size == 2) secondSaved.complete(Unit) },
+            onError = { _, _ -> },
+        )
+        val initial = ModuleConfig()
+        val first = ModuleConfig(allowList = setOf("a"))
+        val skipped = ModuleConfig(allowList = setOf("a", "b"))
+        val latest = ModuleConfig(allowList = setOf("a", "b", "c"))
+        saver.reset(initial)
+        saver.submit(first)
+        withTimeout(5_000) { firstEntered.await() }
+        saver.submit(skipped)
+        saver.submit(latest)
+        allowFirstFinish.countDown()
+        withTimeout(5_000) { secondSaved.await() }
+        assertEquals(listOf(first, latest), persisted)
+        assertEquals(latest, saver.committed)
+
+        val failed = CompletableDeferred<ModuleConfig?>()
+        val failingSaver = ConfigSaver(
+            scope = this,
+            ioDispatcher = Dispatchers.IO,
+            persist = { throw IllegalStateException("disk full") },
+            onSaved = { _, _ -> },
+            onError = { rollback, _ -> failed.complete(rollback) },
+        )
+        failingSaver.reset(initial)
+        failingSaver.submit(first)
+        assertEquals(initial, withTimeout(5_000) { failed.await() })
+        assertEquals(initial, failingSaver.committed)
+        assertNull(ConfigSaver(this, Dispatchers.IO, { true }, { _, _ -> }, { _, _ -> }).committed)
     }
 }

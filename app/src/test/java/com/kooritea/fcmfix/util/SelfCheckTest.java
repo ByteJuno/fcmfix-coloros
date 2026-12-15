@@ -48,6 +48,11 @@ public class SelfCheckTest {
         assertEquals(SelfCheck.Level.INFO, SelfCheck.appNotify(0, 2, true).level);
         assertEquals(SelfCheck.Level.FAIL, SelfCheck.appNotify(0, 2, false).level);
         assertEquals(SelfCheck.Level.WARN, SelfCheck.appNotify(1, 2, true).level);
+        assertNull(SelfCheck.cloneNotify(SelfCheck.UNKNOWN, 0, false));
+        assertEquals(SelfCheck.Level.FAIL, SelfCheck.cloneNotify(0, 0, false).level);
+        assertEquals(SelfCheck.Level.INFO, SelfCheck.cloneNotify(0, 0, true).level);
+        assertEquals(SelfCheck.Level.WARN, SelfCheck.cloneNotify(1, 2, false).level);
+        assertEquals(SelfCheck.Level.OK, SelfCheck.cloneNotify(1, 0, false).level);
     }
     @Test public void appBucketOnlyFlagsRestricted() {
         assertNull(SelfCheck.appBucket(40));
@@ -100,7 +105,7 @@ public class SelfCheckTest {
         assertEquals(SelfCheck.EventKind.FCM_UP, SelfCheck.eventKind(SelfCheck.EVENT_FCM_RESTORED + " 1.2.3.4:5228"));
         assertEquals(SelfCheck.EventKind.FCM_RECONNECT, SelfCheck.eventKind(SelfCheck.EVENT_FCM_RECONNECT + " x"));
         assertEquals(SelfCheck.EventKind.FCM_DOWN, SelfCheck.eventKind(SelfCheck.EVENT_FCM_DOWN + "（x）"));
-        assertEquals(SelfCheck.EventKind.OTHER, SelfCheck.eventKind(SelfCheck.EVENT_FCM_UNOBSERVABLE + "（检测到本机回环连接 127.128.0.1:43210）"));
+        assertEquals(SelfCheck.EventKind.FCM_INFO, SelfCheck.eventKind(SelfCheck.EVENT_FCM_UNOBSERVABLE + "（检测到本机回环连接 127.128.0.1:43210）"));
         assertEquals(SelfCheck.EventKind.NETWORK, SelfCheck.eventKind("网络断开"));
         assertEquals(SelfCheck.EventKind.DOZE, SelfCheck.eventKind(SelfCheck.EVENT_DOZE_EXIT));
         assertEquals(SelfCheck.EventKind.SCREEN, SelfCheck.eventKind(SelfCheck.EVENT_SCREEN_OFF));

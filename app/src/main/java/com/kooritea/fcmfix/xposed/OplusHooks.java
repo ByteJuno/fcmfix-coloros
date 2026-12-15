@@ -80,7 +80,7 @@ final class OplusHooks {
                 OplusHooks::allUserIds);
     }
 
-    private static int lookupPackageUidForUser(String packageName, int userId) {
+    static int lookupPackageUidForUser(String packageName, int userId) {
         if (userId == 0) return getTargetUidFromPackageName(packageName);
         if (XposedModule.context == null) return -1;
         Method method = packageUidAsUserMethod();
@@ -118,7 +118,7 @@ final class OplusHooks {
         return sPackageUidAsUserMethod;
     }
 
-    private static int[] allUserIds() {
+    static int[] allUserIds() {
         if (XposedModule.context == null) return new int[0];
         try {
             UserManager userManager = XposedModule.context.getSystemService(UserManager.class);

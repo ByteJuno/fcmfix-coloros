@@ -21,7 +21,7 @@ class ReportLanguageTest {
         fcmRemote = "1.2.3.4:5228（移动数据，不是当前默认网络）",
         fcmSince = now - 600_000, fcmMonitorStart = now - 3_600_000, fcmReconnects = 2,
         apps = listOf("chat"),
-        appChecks = mapOf("chat" to AppCheck(false, 0, 2, 45, false, true, now - 60_000, 3)),
+        appChecks = mapOf("chat" to AppCheck(false, 0, 2, 45, false, true, now - 60_000, 3, cloneNotify = 0, cloneBlockedChannels = 1)),
         events = listOf(
             "…（更早的 3 条已丢弃）",
             "10-08 23:00:00 熄屏",
@@ -31,7 +31,7 @@ class ReportLanguageTest {
             "10-09 00:01:30 FCM 连接无法识别（检测到本机回环连接 127.128.0.1:43210）",
             "10-09 00:01:45 FCM 连接无法识别（近期仍有推送到达）",
         ),
-        pushEvents = listOf("10-09 00:02:00 推送 → chat"),
+        pushEvents = listOf("10-09 00:02:00 推送 → chat", "10-09 00:03:00 推送 → chat（分身）"),
     )
 
     private fun report(language: ReportLanguage, snapshot: StatusSnapshot = status): StatusReport = StatusReport.build(
@@ -51,6 +51,8 @@ class ReportLanguageTest {
         assertTrue(text.contains("Disconnections or push delays between samples cannot be ruled out"))
         assertTrue(text.contains("Oct 9"))
         assertTrue(text.contains("Push → chat"))
+        assertTrue(text.contains("Push → chat (clone)"))
+        assertTrue(text.contains("Clone notifications off"))
         assertEquals(report(chinese).problems.size, report.problems.size)
         assertEquals(report(chinese).rows.map { it.action }, report.rows.map { it.action })
         assertEquals(report(chinese).rows.map { it.eventKind }, report.rows.map { it.eventKind })
@@ -79,6 +81,16 @@ class ReportLanguageTest {
         val pushText = report(english, pushUnobservable).toText()
         assertFalse(pushText, Regex("[\\p{IsHan}]").containsMatchIn(pushText))
         assertEquals(pushUnobservable.fcmVerdict(now, chinese).level, pushUnobservable.fcmVerdict(now, english).level)
+
+        val vpnDisconnected = status.copy(
+            fcmState = SelfCheck.FCM_NONE,
+            fcmRemote = null,
+            events = status.events.orEmpty() + "10-09 00:04:00 网络：VPN",
+        )
+        val vpnText = report(english, vpnDisconnected).toText()
+        assertFalse(vpnText, Regex("[\\p{IsHan}]").containsMatchIn(vpnText))
+        assertTrue(vpnText.contains("Tap here to ask GMS to reconnect FCM now."))
+        assertTrue(vpnText.contains("VPN/proxy detected"))
     }
 
     @Test

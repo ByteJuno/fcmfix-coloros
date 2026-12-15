@@ -6,6 +6,13 @@ import android.content.Intent
 import android.os.Build
 import com.kooritea.fcmfix.util.ConfigSnapshot
 import io.github.libxposed.service.XposedService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The options in LSPosed's remote preferences; system_server reads them through ConfigSnapshot. */
 data class ModuleConfig(
@@ -83,5 +90,58 @@ object ConfigStore {
             BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle(),
         )
         return true
+    }
+}
+
+/**
+ * Serializes config writes off the main thread and coalesces rapid toggles so the UI updates
+ * optimistically while only the latest state is persisted.
+ */
+class ConfigSaver(
+    private val scope: CoroutineScope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val persist: (ModuleConfig) -> Boolean,
+    private val onSaved: (ModuleConfig, Boolean) -> Unit,
+    private val onError: (ModuleConfig?, Throwable) -> Unit,
+) {
+    private var desired: ModuleConfig? = null
+    private var persisted: ModuleConfig? = null
+    private var job: Job? = null
+
+    /** The most recent config confirmed saved (or loaded). */
+    val committed: ModuleConfig? get() = persisted
+
+    fun reset(config: ModuleConfig?) {
+        job?.cancel()
+        job = null
+        desired = config
+        persisted = config
+    }
+
+    fun submit(config: ModuleConfig) {
+        desired = config
+        if (job?.isActive == true) return
+        job = scope.launch {
+            while (true) {
+                val target = desired ?: break
+                if (target == persisted) break
+                try {
+                    val live = withContext(ioDispatcher) { persist(target) }
+                    persisted = target
+                    onSaved(target, live)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val rollback = if (desired == target) {
+                        desired = persisted
+                        persisted
+                    } else {
+                        null
+                    }
+                    onError(rollback, e)
+                    if (desired == persisted) break
+                }
+            }
+        }
     }
 }

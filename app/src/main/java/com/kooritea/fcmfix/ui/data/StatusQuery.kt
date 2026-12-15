@@ -39,4 +39,21 @@ object StatusQuery {
             }
         } ?: Bundle()
     }
+
+    /** Asks system_server to broadcast GCM_RECONNECT to GMS; returns true when sent. */
+    suspend fun reconnectFcm(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 34) return false
+        return withTimeoutOrNull(5_000L) {
+            suspendCancellableCoroutine { continuation ->
+                val intent = Intent(context.packageName + SelfCheck.ACTION_RECONNECT_SUFFIX)
+                val options = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (continuation.isActive) continuation.resume(resultCode == 1)
+                    }
+                }
+                context.sendOrderedBroadcast(intent, null, options, receiver, Handler(Looper.getMainLooper()), 0, null, null)
+            }
+        } ?: false
+    }
 }

@@ -36,6 +36,9 @@ public abstract class XposedModule {
     protected static final String MODULE_PACKAGE_NAME = "io.github.artifical0.fcmfix.coloros";
     protected static final String ACTION_UPDATE_CONFIG = MODULE_PACKAGE_NAME + ".update.config";
     private static final String ACTION_QUERY_STATUS = MODULE_PACKAGE_NAME + HookStatus.QUERY_ACTION_SUFFIX;
+    private static final String ACTION_RECONNECT_FCM = MODULE_PACKAGE_NAME + SelfCheck.ACTION_RECONNECT_SUFFIX;
+    private static final long MANUAL_RECONNECT_COOLDOWN_MS = 3_000L;
+    private static volatile long lastManualReconnectAt;
     private static String selfPackageName = "UNKNOWN";
 
     protected final ClassLoader classLoader;
@@ -217,6 +220,7 @@ public abstract class XposedModule {
             IntentFilter updateConfigIntentFilter = new IntentFilter();
             updateConfigIntentFilter.addAction(ACTION_UPDATE_CONFIG);
             updateConfigIntentFilter.addAction(ACTION_QUERY_STATUS);
+            updateConfigIntentFilter.addAction(ACTION_RECONNECT_FCM);
             if (Build.VERSION.SDK_INT >= 34) {
                 context.registerReceiver(new BroadcastReceiver() {
                     public void onReceive(Context context, Intent intent) {
@@ -231,6 +235,13 @@ public abstract class XposedModule {
                                 setResultExtras(addHookStatus(getResultExtras(true),
                                         intent.getBooleanExtra(HookStatus.EXTRA_LOGS, false)));
                             }
+                        } else if (ACTION_RECONNECT_FCM.equals(action) && isConfigSender(this)
+                                && "android".equals(getSelfPackageName())) {
+                            long now = SystemClock.elapsedRealtime();
+                            boolean sent = (lastManualReconnectAt == 0 || now - lastManualReconnectAt >= MANUAL_RECONNECT_COOLDOWN_MS)
+                                    && OplusGoogleServiceFix.requestGmsReconnect("manual");
+                            if (sent) lastManualReconnectAt = now;
+                            if (isOrderedBroadcast()) setResultCode(sent ? 1 : 0);
                         }
                     }
                 }, updateConfigIntentFilter, Context.RECEIVER_EXPORTED);
@@ -384,6 +395,8 @@ public abstract class XposedModule {
                     if (trusted && gms) {
                         if (targetUid >= 0) OplusProxyFix.beginFcmDeliveryWindowForUid(target, targetUid);
                         else OplusProxyFix.beginFcmDeliveryWindow(target);
+                    } else if (trusted && selfInWindow) {
+                        OplusProxyFix.extendFcmDeliveryWindowIfActive(target, callerUid);
                     }
                     if (!trusted) logOnce("FCM rejected: untrusted service sender uid=" + callerUid
                             + ", target=" + target + ", method=" + methodName);

@@ -9,6 +9,8 @@ import java.util.List;
  */
 public final class SelfCheck {
     public static final String EXTRA_CHECK = "selfCheck";
+    /** Authenticated broadcast from the module app asking system_server to send GCM_RECONNECT. */
+    public static final String ACTION_RECONNECT_SUFFIX = ".reconnect.fcm";
 
     public static final String KEY_CONFIG_LOADED = "check.configLoaded";
     public static final String KEY_MANUAL_COUNT = "check.manualCount";
@@ -54,7 +56,7 @@ public final class SelfCheck {
     public static final String EVENT_DOZE_ENTER = "进入深度 Doze";
     public static final String EVENT_DOZE_EXIT = "退出深度 Doze";
 
-    public enum EventKind { FCM_UP, FCM_RECONNECT, FCM_DOWN, NETWORK, SCREEN, DOZE, PUSH, OTHER }
+    public enum EventKind { FCM_UP, FCM_RECONNECT, FCM_DOWN, FCM_INFO, NETWORK, SCREEN, DOZE, PUSH, OTHER }
 
     public static final int FCM_NONE = 0;
     public static final int FCM_CONNECTING = 1;
@@ -65,6 +67,8 @@ public final class SelfCheck {
     public static final String APP_AUTO = "auto";
     public static final String APP_NOTIFY = "notify";
     public static final String APP_BLOCKED_CHANNELS = "blockedChannels";
+    public static final String APP_CLONE_NOTIFY = "cloneNotify";
+    public static final String APP_CLONE_BLOCKED_CHANNELS = "cloneBlockedChannels";
     public static final String APP_BUCKET = "bucket";
     public static final String APP_STOPPED = "stopped";
     public static final String APP_RUNNING = "running";
@@ -126,6 +130,11 @@ public final class SelfCheck {
         return CHINESE.appNotify(notify, blockedChannels, auto);
     }
 
+    /** Clone (MultiApp / secondary user) notification status, or null when no clone is installed. */
+    public static Verdict cloneNotify(int notify, int blockedChannels, boolean auto) {
+        return CHINESE.cloneNotify(notify, blockedChannels, auto);
+    }
+
     public static String duration(long millis) {
         return CHINESE.duration(millis);
     }
@@ -153,6 +162,7 @@ public final class SelfCheck {
         if (text.startsWith(EVENT_FCM_UP) || text.startsWith(EVENT_FCM_RESTORED)) return EventKind.FCM_UP;
         if (text.startsWith(EVENT_FCM_RECONNECT)) return EventKind.FCM_RECONNECT;
         if (text.startsWith(EVENT_FCM_DOWN) || text.startsWith(EVENT_FCM_STALL)) return EventKind.FCM_DOWN;
+        if (text.startsWith(EVENT_FCM_UNOBSERVABLE)) return EventKind.FCM_INFO;
         if (text.startsWith(EVENT_NETWORK)) return EventKind.NETWORK;
         if (text.startsWith(EVENT_SCREEN_ON) || text.startsWith(EVENT_SCREEN_OFF)) return EventKind.SCREEN;
         if (text.startsWith(EVENT_DOZE_ENTER) || text.startsWith(EVENT_DOZE_EXIT)) return EventKind.DOZE;
@@ -274,6 +284,23 @@ public final class SelfCheck {
                         t("这些类别里的消息不会弹出，可在该应用的通知设置中检查", "Messages in these channels will not appear. Check the notification settings for this app."));
             }
             return new Verdict(Level.OK, t("通知已开启", "Notifications on"), null);
+        }
+
+        public Verdict cloneNotify(int notify, int blockedChannels, boolean auto) {
+            if (notify < 0) return null;
+            if (notify == 0 && auto) {
+                return new Verdict(Level.INFO, t("分身通知已关闭", "Clone notifications off"),
+                        t("自动放行的应用，需要分身推送时在系统设置中打开分身通知", "This app is allowed automatically. Enable notifications for the clone in system settings if needed."));
+            }
+            if (notify == 0) {
+                return new Verdict(Level.FAIL, t("分身通知已关闭", "Clone notifications off"),
+                        t("在系统设置中打开该应用分身的通知", "Enable notifications for the cloned app in system settings."));
+            }
+            if (blockedChannels > 0) {
+                return new Verdict(Level.WARN, t("分身 ", "Clone: ") + blockedChannels + t(" 个通知类别已关闭", " notification channels off"),
+                        t("这些类别里的分身消息不会弹出，可在分身的通知设置中检查", "Clone messages in these channels will not appear. Check the clone's notification settings."));
+            }
+            return new Verdict(Level.OK, t("分身通知已开启", "Clone notifications on"), null);
         }
 
         public String duration(long millis) {

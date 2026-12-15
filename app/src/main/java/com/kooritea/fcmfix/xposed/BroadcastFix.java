@@ -195,7 +195,7 @@ public class BroadcastFix extends XposedModule {
                                 ? (Integer) param.args[userIdIndex] : TargetUids.ALL_USERS;
                         printLog("FCM trusted sender: uid=" + callerUid + ", target=" + target
                                 + (userId != 0 ? ", userId=" + userId : ""), true);
-                        SelfCheckCollector.recordPush(target);
+                        SelfCheckCollector.recordPush(target, userId);
                         OplusProxyFix.beginFcmDeliveryWindow(target, userId);
                         if (getBooleanConfig("includeIceBoxDisableApp", false)
                                 && !IceboxUtils.isAppEnabled(context, target)) {

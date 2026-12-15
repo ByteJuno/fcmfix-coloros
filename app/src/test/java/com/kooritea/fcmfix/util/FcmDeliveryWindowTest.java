@@ -43,4 +43,21 @@ public class FcmDeliveryWindowTest {
         assertTrue(window.contains(10001, 20499));
         assertFalse(window.contains(10001, 20500));
     }
+
+    @Test public void activeWindowExtendsOnDemandUpToMaxCap() {
+        FcmDeliveryWindow window = new FcmDeliveryWindow();
+        assertFalse(window.extendIfActive(10001, 1000));
+        window.begin(10001, 1000);
+        // Service bind at +12s pushes deadline from 21s to 33s.
+        assertTrue(window.extendIfActive(10001, 13_000));
+        assertTrue(window.contains(10001, 32_999));
+        // Second bind at +30s hits the 45s cap (1000 + 45000 = 46000).
+        assertTrue(window.extendIfActive(10001, 31_000));
+        assertTrue(window.contains(10001, 45_999));
+        // Further extensions cannot bypass the 45s cap.
+        assertFalse(window.extendIfActive(10001, 40_000));
+        assertFalse(window.contains(10001, 46_000));
+        // Expired window cannot be revived by extendIfActive.
+        assertFalse(window.extendIfActive(10001, 46_000));
+    }
 }
