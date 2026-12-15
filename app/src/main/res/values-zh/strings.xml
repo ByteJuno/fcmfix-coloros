@@ -118,6 +118,7 @@
     <string name="app_name">FCMFix ColorOS</string>
     <string name="module_description">修复 ColorOS 16/17 对 FCM 后台唤醒、广播投递和联网的限制</string>
     <string name="tab_diagnostics">诊断</string>
+    <string name="tab_tools">诊断</string>
     <string name="primary_app">主应用</string>
     <string name="clone_app">分身 #%1$d</string>
     <string name="rescan_requested">已请求重新扫描 FCM 应用</string>

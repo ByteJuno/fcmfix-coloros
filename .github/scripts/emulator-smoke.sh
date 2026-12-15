@@ -11,6 +11,15 @@ mkdir -p "$OUT"
 
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 
+on_exit() {
+  if [ "$?" -ne 0 ]; then
+    adb logcat -d -b crash > "$OUT/crash.txt" || true
+    adb shell dumpsys activity activities > "$OUT/activities.txt" || true
+    shot failure || true
+  fi
+}
+trap on_exit EXIT
+
 # Taps the node whose text or content-desc is $1, scrolling down when a lazy list has not
 # composed it yet.
 tap() {
@@ -47,13 +56,18 @@ check() {
   fi
 }
 
-dismiss_permission_dialog() {
-  if adb shell dumpsys activity activities | grep -q "GrantPermissionsActivity"; then
-    adb shell input keyevent KEYCODE_BACK
+wait_for_app() {
+  local attempt focus
+  for attempt in {1..10}; do
+    focus=$(adb shell dumpsys window | grep 'mCurrentFocus=' || true)
+    case "$focus" in
+      *"$PKG/"*) return 0 ;;
+      *GrantPermissionsActivity*) adb shell input keyevent KEYCODE_BACK ;;
+    esac
     sleep 1
-    adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity" > /dev/null
-    sleep 2
-  fi
+  done
+  echo "::error::Expected FCMFix in foreground, got $focus"
+  exit 1
 }
 
 adb install -r -g "$APK"
@@ -61,7 +75,7 @@ adb logcat -c
 adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity"
 # The app list scan and the wait for LSPosed (3 s) both have to finish.
 sleep 10
-dismiss_permission_dialog
+wait_for_app
 shot 01_status; check launch
 
 tap 'Copy results'; shot 02_copied; check copy
@@ -98,10 +112,12 @@ adb shell cmd uimode night no; sleep 2
 
 # Android also exposes the app locale in system settings. It must survive process death.
 adb shell cmd locale set-app-locales "$PKG" --user 0 --locales zh
+sleep 3
 adb shell am force-stop "$PKG"
+sleep 1
 adb shell am start -W -n "$PKG/com.kooritea.fcmfix.MainActivity"
 sleep 6
-dismiss_permission_dialog
+wait_for_app
 tap 应用; shot 11_apps_zh; check persisted_language
 adb shell cmd locale set-app-locales "$PKG" --user 0 --locales en
 sleep 3

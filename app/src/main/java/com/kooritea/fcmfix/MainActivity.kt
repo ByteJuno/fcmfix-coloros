@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        requestIceBoxPermission()
+        if (savedInstanceState == null) requestIceBoxPermission()
         setContent {
             FcmFixTheme {
                 FcmFixApp(viewModel())
@@ -28,13 +28,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Ice Box's SDK permission, for "允许唤醒被冰箱冻结的应用"; ignored when Ice Box is not installed. */
+    /** Avoid launching the permission controller on phones without the Ice Box SDK. */
     private fun requestIceBoxPermission() {
         try {
-            if (checkSelfPermission(IceboxUtils.SDK_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            val permission = packageManager.getPermissionInfo(IceboxUtils.SDK_PERMISSION, 0)
+            if (permission.packageName == IceboxUtils.PACKAGE_NAME &&
+                checkSelfPermission(IceboxUtils.SDK_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(IceboxUtils.SDK_PERMISSION), IceboxUtils.REQUEST_CODE)
             }
-        } catch (ignored: Throwable) {
+        } catch (_: PackageManager.NameNotFoundException) {
+            // Ice Box is optional.
+        } catch (_: SecurityException) {
+            // A restricted profile may not be able to query or request the permission.
         }
     }
 }

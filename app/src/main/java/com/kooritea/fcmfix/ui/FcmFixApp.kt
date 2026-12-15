@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.kooritea.fcmfix.ui.model.ReportLanguage
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
@@ -326,6 +328,8 @@ fun FcmFixScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             val attention = remember(state) { appItems(state).count { it.attention } }
+            val density = LocalDensity.current
+            val compact = LocalWindowInfo.current.containerSize.width < 350f * density.density * density.fontScale
             NavigationBar {
                 NavigationBarItem(
                     selected = tab == Tab.STATUS,
@@ -358,7 +362,7 @@ fun FcmFixScreen(
                     selected = tab == Tab.DIAGNOSTICS,
                     onClick = { tab = Tab.DIAGNOSTICS },
                     icon = { Icon(painterResource(R.drawable.ic_nav_diagnostics), contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_diagnostics)) },
+                    label = { Text(stringResource(if (compact) R.string.tab_tools else R.string.tab_diagnostics), maxLines = 1) },
                 )
             }
         },

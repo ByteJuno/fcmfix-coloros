@@ -118,6 +118,7 @@
     <string name="app_name">FCMFix ColorOS</string>
     <string name="module_description">Fix ColorOS 16/17 restrictions on FCM wake-ups, broadcast delivery and network access</string>
     <string name="tab_diagnostics">Diagnostics</string>
+    <string name="tab_tools">Tools</string>
     <string name="primary_app">Primary app</string>
     <string name="clone_app">Clone #%1$d</string>
     <string name="rescan_requested">Requested an FCM app rescan</string>
