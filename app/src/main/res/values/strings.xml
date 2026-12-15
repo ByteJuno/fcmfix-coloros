@@ -13,9 +13,9 @@
     <string name="apps_permission_hint">Allow FCMFix to read installed apps in system settings, then reopen it.</string>
     <string name="export_choose_app">Choose the affected app</string>
     <string name="export_no_app">No specific app</string>
-    <string name="export_running">Creating report. Please grant root access…</string>
+    <string name="export_running">Preparing report…</string>
     <string name="export_failed">Export failed</string>
-    <string name="export_root_hint">A full report requires root. You can use “Copy results” to share the self-check without root.</string>
+    <string name="export_root_hint">A full report requires root. Try the public summary for a self-check.</string>
     <string name="export_done">Report ready</string>
     <string name="export_size">Report size: %1$d KB. It contains installed package names. You can redact them before sharing publicly.</string>
     <string name="save_file">Save to file</string>
@@ -32,7 +32,7 @@
     <string name="filter_fcm">Uses FCM</string>
     <string name="filter_allowed">Allowed</string>
     <string name="filter_attention">Attention</string>
-    <string name="push_received">Push received %1$s</string>
+    <string name="push_received">GMS delivery attempt %1$s</string>
     <string name="search_hint">Search app name or package</string>
     <string name="search_close">Close search</string>
     <string name="search_clear">Clear</string>
@@ -48,13 +48,13 @@
     <string name="clone_notifications">Clone notifications</string>
     <string name="standby_bucket">Standby bucket</string>
     <string name="push">Push</string>
-    <string name="push_none">No pushes received yet</string>
+    <string name="push_none">No delivery attempts observed</string>
     <string name="push_count">%1$s · Total: %2$d</string>
     <string name="process">Process</string>
     <string name="process_running">Running</string>
     <string name="process_stopped">Stopped; the module wakes it for a push</string>
     <string name="process_not_running">Not running</string>
-    <string name="push_explanation">“Push received” means GMS delivered the message to the app. If no notification appears, check the app and its notification settings.</string>
+    <string name="push_explanation">Counts reflect trusted FCM broadcasts from GMS. Check the Diagnostics tab to trace processing and confirm notification display.</string>
     <string name="app_waiting">The system framework has not reported this app yet. Refresh Status shortly.</string>
     <string name="app_allow_hint">Allow this app to see its notification status and push history.</string>
     <string name="app_settings">App settings</string>
@@ -67,7 +67,7 @@
     <string name="checking">Checking…</string>
     <string name="feedback_hint">Include self-check results when reporting an issue. With root, you can export a full report with system logs.</string>
     <string name="copy_results">Copy results</string>
-    <string name="export_full">Export full report</string>
+    <string name="export_full">Export report</string>
     <string name="keep_notifications">Keep notifications when apps stop</string>
     <string name="keep_notifications_hint">Keep existing notifications when the system stops an allowed app.</string>
     <string name="icebox">Wake apps frozen by Ice Box</string>
@@ -117,4 +117,18 @@
     <string name="apps_count">Apps shown: %1$d / %2$d</string>
     <string name="app_name">FCMFix ColorOS</string>
     <string name="module_description">Fix ColorOS 16/17 restrictions on FCM wake-ups, broadcast delivery and network access</string>
+    <string name="tab_diagnostics">Diagnostics</string>
+    <string name="primary_app">Primary app</string>
+    <string name="clone_app">Clone #%1$d</string>
+    <string name="rescan_requested">Requested an FCM app rescan</string>
+    <string name="rescan_failed">Could not request an app rescan</string>
+    <string name="reconnect_unknown">FCM status unavailable. Check FCM Diagnostics.</string>
+    <string name="reconnect_ok">Observed a healthy FCM connection</string>
+    <string name="reconnect_pending">Waiting for a healthy connection. Refresh shortly.</string>
+    <string name="reconnect_countdown">Checking connection in %1$d s…</string>
+    <string name="check_truncated">Self-check is limited to 300 apps. Other apps still follow the allowlist.</string>
+    <string name="export_choice_hint">The public summary replaces app and network identifiers with aliases. A full report includes package names, addresses and raw logs.</string>
+    <string name="export_public">Public summary (recommended)</string>
+    <string name="export_private">Full report (root)</string>
+    <string name="export_public_size">%1$d KB. Review the summary before sharing.</string>
 </resources>

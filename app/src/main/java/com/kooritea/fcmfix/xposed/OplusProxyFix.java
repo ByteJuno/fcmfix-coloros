@@ -316,6 +316,7 @@ public class OplusProxyFix extends XposedModule {
 
         sFcmDeliveryWindows.begin(uid, SystemClock.elapsedRealtime());
         sFcmDeliveryPackages.put(uid, target);
+        FcmConnectionMonitor.window(target, uid, false);
         printLog("Oplus FCM delivery window: pkg=" + target + ", uid=" + uid
                 + ", duration=" + FCM_DELIVERY_WINDOW_MS + "ms", true);
     }
@@ -323,6 +324,7 @@ public class OplusProxyFix extends XposedModule {
     static void extendFcmDeliveryWindowIfActive(String target, int uid) {
         if (uid < 0) return;
         if (sFcmDeliveryWindows.extendIfActive(uid, SystemClock.elapsedRealtime())) {
+            FcmConnectionMonitor.window(target, uid, true);
             printLog("Oplus FCM delivery window extended: pkg="
                     + (target != null ? target : getFcmDeliveryPackage(uid))
                     + ", uid=" + uid, true);

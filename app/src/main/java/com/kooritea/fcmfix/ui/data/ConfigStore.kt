@@ -25,6 +25,8 @@ data class ModuleConfig(
     /** includeIceBoxDisableApp */
     val iceBox: Boolean = false,
 ) {
+    fun digest(): String = ConfigSnapshot.digest(allowList, excludeList, autoAllowFcm, keepNotifications, iceBox)
+
     /** Same rule as ConfigSnapshot.allows in system_server. */
     fun allows(packageName: String, includeFcm: Boolean): Boolean =
         packageName in allowList || (autoAllowFcm && includeFcm && packageName !in excludeList)
@@ -58,13 +60,13 @@ object ConfigStore {
 
     /** Binder call; throws when LSPosed cannot provide the preferences. */
     fun load(service: XposedService): ModuleConfig {
-        val pref = service.getRemotePreferences(PREFERENCES)
+        val snapshot = ConfigSnapshot(service.getRemotePreferences(PREFERENCES).all)
         return ModuleConfig(
-            allowList = pref.getStringSet("allowList", null).orEmpty().toSet(),
-            excludeList = pref.getStringSet("excludeList", null).orEmpty().toSet(),
-            autoAllowFcm = pref.getBoolean(ConfigSnapshot.AUTO_ALLOW_FCM, false),
-            keepNotifications = pref.getBoolean("disableAutoCleanNotification", false),
-            iceBox = pref.getBoolean("includeIceBoxDisableApp", false),
+            allowList = snapshot.allowList,
+            excludeList = snapshot.excludeList,
+            autoAllowFcm = snapshot.autoAllowFcm(),
+            keepNotifications = snapshot.options.getValue(ConfigSnapshot.KEEP_NOTIFICATIONS),
+            iceBox = snapshot.options.getValue(ConfigSnapshot.ICE_BOX),
         )
     }
 
@@ -78,15 +80,24 @@ object ConfigStore {
             .putStringSet("allowList", HashSet(config.allowList))
             .putStringSet("excludeList", HashSet(config.excludeList))
             .putBoolean(ConfigSnapshot.AUTO_ALLOW_FCM, config.autoAllowFcm)
-            .putBoolean("disableAutoCleanNotification", config.keepNotifications)
-            .putBoolean("includeIceBoxDisableApp", config.iceBox)
+            .putBoolean(ConfigSnapshot.KEEP_NOTIFICATIONS, config.keepNotifications)
+            .putBoolean(ConfigSnapshot.ICE_BOX, config.iceBox)
             // Left behind by the removed no-response notification option.
             .remove("noResponseNotification")
             .commit()
         check(saved) { context.getString(com.kooritea.fcmfix.R.string.config_error) }
+        return sendUpdate(context, rescan = false)
+    }
+
+    /** True means the request was sent. The next self-check reports the scan result. */
+    fun requestRescan(context: Context): Boolean = sendUpdate(context, rescan = true)
+
+    private fun sendUpdate(context: Context, rescan: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
+        val update = Intent(context.packageName + ".update.config")
+        if (rescan) update.setPackage("android").putExtra(ConfigSnapshot.EXTRA_RESCAN, true)
         context.sendBroadcast(
-            Intent(context.packageName + ".update.config"), null,
+            update, null,
             BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle(),
         )
         return true

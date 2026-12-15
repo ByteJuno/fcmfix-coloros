@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +68,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kooritea.fcmfix.R
 import com.kooritea.fcmfix.ui.data.InstalledApp
+import com.kooritea.fcmfix.ui.data.HistoryStore
+import com.kooritea.fcmfix.ui.model.HookComparison
+import com.kooritea.fcmfix.ui.model.StatusSnapshot
 import com.kooritea.fcmfix.ui.data.ModuleConfig
 import com.kooritea.fcmfix.ui.data.ModuleConnection
 import com.kooritea.fcmfix.ui.model.RowAction
@@ -73,7 +78,7 @@ import com.kooritea.fcmfix.ui.model.StatusReport
 import kotlinx.coroutines.launch
 import java.io.File
 
-enum class Tab { STATUS, APPS, TIMELINE }
+enum class Tab { STATUS, APPS, TIMELINE, DIAGNOSTICS }
 
 /** Everything the screens show: from MainViewModel, or built by hand in screenshot tests. */
 data class AppUiState(
@@ -84,6 +89,8 @@ data class AppUiState(
     val refreshing: Boolean = false,
     val scanning: Boolean = false,
     val versionName: String = "",
+    val comparison: HookComparison? = null,
+    val cooldown: Int = 0,
 ) {
     /** Nothing to show until LSPosed answered (or never will) and the first query returned. */
     val loading: Boolean get() = report == null || connection == ModuleConnection.State.Connecting
@@ -91,6 +98,10 @@ data class AppUiState(
 
 /** What the screens can change; MainViewModel implements it. */
 interface AppActions {
+    val history: HistoryStore? get() = null
+    fun rescan() = Unit
+    fun exportCompatibility() = Unit
+    suspend fun recentTrace(): StatusSnapshot = StatusSnapshot()
     fun refreshStatus()
     fun scanApps()
     fun setAllowed(target: InstalledApp, allowed: Boolean)
@@ -147,7 +158,9 @@ fun FcmFixApp(viewModel: MainViewModel) {
         viewModel.messages.collect { snackbar.showSnackbar(it) }
     }
 
-    val state = AppUiState(connection, config, apps, report, refreshing, scanning, viewModel.versionName)
+    val comparison by viewModel.compatibility.collectAsStateWithLifecycle()
+    val cooldown by viewModel.cooldown.collectAsStateWithLifecycle()
+    val state = AppUiState(connection, config, apps, report, refreshing, scanning, viewModel.versionName, comparison, cooldown)
     CompositionLocalProvider(
         LocalIconSource provides viewModel.icons,
         LocalRelativeTime provides { language.relativeTime(it) },
@@ -194,6 +207,19 @@ private fun ExportDialogs(export: ExportState, viewModel: MainViewModel) {
             confirmButton = {},
             dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.cancel)) } },
         )
+        is ExportState.ChooseFormat -> AlertDialog(
+            onDismissRequest = viewModel::dismissExport,
+            title = { Text(stringResource(R.string.export_report)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.export_choice_hint), style = MaterialTheme.typography.bodyMedium)
+                    ChoiceRow(stringResource(R.string.export_public)) { viewModel.exportSelected(false) }
+                    ChoiceRow(stringResource(R.string.export_private)) { viewModel.exportSelected(true) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.cancel)) } },
+        )
         ExportState.Running -> AlertDialog(
             onDismissRequest = {},
             text = {
@@ -208,14 +234,14 @@ private fun ExportDialogs(export: ExportState, viewModel: MainViewModel) {
         is ExportState.Failed -> AlertDialog(
             onDismissRequest = viewModel::dismissExport,
             title = { Text(stringResource(R.string.export_failed)) },
-            text = { Text(export.message + "\n\n" + stringResource(R.string.export_root_hint)) },
+            text = { Text(if (export.full) export.message + "\n\n" + stringResource(R.string.export_root_hint) else export.message) },
             confirmButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.ok)) } },
         )
         is ExportState.Done -> AlertDialog(
             onDismissRequest = viewModel::dismissExport,
             title = { Text(stringResource(R.string.export_done)) },
             text = {
-                Text(stringResource(R.string.export_size, maxOf(1, export.file.length() / 1024)))
+                Text(stringResource(if (export.full) R.string.export_size else R.string.export_public_size, maxOf(1, export.file.length() / 1024)))
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -252,7 +278,7 @@ private fun shareReport(context: Context, report: File) {
     context.startActivity(Intent.createChooser(send, context.getString(R.string.share_report)))
 }
 
-/** The three tabs and the settings page; the start arguments let screenshot tests open any of them. */
+/** Tabs and settings. The start arguments let screenshot tests open any page. */
 @Composable
 fun FcmFixScreen(
     state: AppUiState,
@@ -265,6 +291,8 @@ fun FcmFixScreen(
     var appFilter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
     var settings by rememberSaveable { mutableStateOf(startInSettings) }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    var testPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    val tabState = rememberSaveableStateHolder()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val copyLabel = stringResource(R.string.self_check)
@@ -326,6 +354,12 @@ fun FcmFixScreen(
                     icon = { Icon(painterResource(R.drawable.ic_nav_timeline), contentDescription = null) },
                     label = { Text(stringResource(R.string.tab_timeline)) },
                 )
+                NavigationBarItem(
+                    selected = tab == Tab.DIAGNOSTICS,
+                    onClick = { tab = Tab.DIAGNOSTICS },
+                    icon = { Icon(painterResource(R.drawable.ic_nav_diagnostics), contentDescription = null) },
+                    label = { Text(stringResource(R.string.tab_diagnostics)) },
+                )
             }
         },
     ) { padding ->
@@ -344,13 +378,21 @@ fun FcmFixScreen(
                 onFilterChange = { appFilter = it },
             )
             Tab.TIMELINE -> TimelineTab(state, actions, nav, modifier)
+            Tab.DIAGNOSTICS -> tabState.SaveableStateProvider("diagnostics") {
+                DiagnosticsTab(state, actions, modifier, testPackage)
+            }
         }
     }
 
     detail?.let { packageName ->
         // Gone after a rescan if the app was uninstalled meanwhile.
         val item = remember(state, packageName) { appItems(state).firstOrNull { it.app.packageName == packageName } }
-        if (item != null) AppDetailSheet(item, state, actions, nav, onDismiss = { detail = null })
+        if (item != null) AppDetailSheet(item, state, actions, nav, onDismiss = { detail = null }, onTest = {
+            tabState.removeState("diagnostics")
+            testPackage = packageName
+            detail = null
+            tab = Tab.DIAGNOSTICS
+        })
     }
 }
 
@@ -373,6 +415,7 @@ class Navigation(
                 context.getString(R.string.diagnostics_unavailable),
             )
             RowAction.ReconnectFcm -> actions.reconnectFcm()
+            RowAction.Rescan -> actions.rescan()
         }
     }
 

@@ -1,0 +1,12 @@
+<resources>
+    <string name="hooks_firmware">固件兼容性</string>
+    <string name="hooks_first_reading">已记录当前固件的 Hook 状态</string>
+    <string name="hooks_compare_next">下次系统更新后，FCMFix 会自动对比 Hook 状态。</string>
+    <string name="hooks_no_new_failures">系统更新后没有新增失配</string>
+    <string name="hooks_new_failures">系统更新后新增 %1$d 项 Hook 失配</string>
+    <string name="hooks_build_change">%1$s → %2$s</string>
+    <string name="hooks_changed_counts">当前失配 %1$d 项 · 已恢复 %2$d 项</string>
+    <string name="hooks_module_changed">FCMFix 也从 %1$s 更新至 %2$s，模块版本变化同样可能影响结果。</string>
+    <string name="hooks_export">导出兼容性报告</string>
+    <string name="report_incomplete">报告采集中断，请重新导出。</string>
+</resources>

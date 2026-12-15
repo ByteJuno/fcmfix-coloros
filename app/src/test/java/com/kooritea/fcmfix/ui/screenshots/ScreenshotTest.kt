@@ -62,6 +62,10 @@ class ScreenshotTest {
         capture("4_app_detail", dark) { Detail(Samples.problems(), "com.discord") }
         capture("5_timeline", dark) { FcmFixScreen(Samples.healthy(), AppActions.None, startTab = Tab.TIMELINE) }
         capture("6_settings", dark) { FcmFixScreen(Samples.healthy(), AppActions.None, startInSettings = true) }
+        val diagnosticActions = object : AppActions by AppActions.None {
+            override val history = com.kooritea.fcmfix.ui.data.HistoryStore(RuntimeEnvironment.getApplication())
+        }
+        capture("13_diagnostics", dark) { FcmFixScreen(Samples.healthy(), diagnosticActions, startTab = Tab.DIAGNOSTICS) }
     }
 
     @Test

@@ -74,8 +74,11 @@ object Samples {
     private fun line(minutesAgo: Long, text: String) =
         SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(now - minutesAgo * MINUTE) + " " + text
 
-    private fun check(lastPushMinutes: Long?, notify: Int = 1, blocked: Int = 0, bucket: Int = 10, auto: Boolean = false, running: Boolean = false, count: Long = 0) =
-        AppCheck(auto, notify, blocked, bucket, running, !running, lastPushMinutes?.let { now - it * MINUTE } ?: 0, count)
+    private fun check(lastPushMinutes: Long?, notify: Int = 1, blocked: Int = 0, bucket: Int = 10, auto: Boolean = false, running: Boolean = false, count: Long = 0): AppCheck {
+        val last = lastPushMinutes?.let { now - it * MINUTE } ?: 0L
+        return AppCheck(auto, notify, blocked, bucket, running, !running, last, count,
+            profiles = listOf(com.kooritea.fcmfix.ui.model.ProfileCheck(0, notify, blocked, last, count)))
+    }
 
     private val healthySnapshot = StatusSnapshot(
         answered = true, hooks = hooks, configLoaded = true, manualCount = allowed.size,

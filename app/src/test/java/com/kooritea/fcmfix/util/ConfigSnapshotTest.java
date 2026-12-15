@@ -5,6 +5,16 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ConfigSnapshotTest {
+    @Test public void digestRespectsBoundariesAndIgnoresLegacyPreferences() {
+        ConfigSnapshot config = new ConfigSnapshot(Map.of("allowList", Set.of("ab", "c")));
+        ConfigSnapshot equivalent = new ConfigSnapshot(Map.of("allowList", Set.of("c", "ab"),
+                "init", true, "noResponseNotification", true, "includeIceBoxDisableApp", false));
+        assertEquals(config.digest(), equivalent.digest());
+        assertNotEquals(config.digest(), new ConfigSnapshot(Map.of("allowList", Set.of("a", "bc"))).digest());
+        assertNotEquals(config.digest(), new ConfigSnapshot(Map.of("allowList", Set.of("ab"),
+                "excludeList", Set.of("c"))).digest());
+    }
+
     @Test public void missingOptionsUseSafeDefaults() {
         ConfigSnapshot snapshot = new ConfigSnapshot(Collections.emptyMap());
         assertTrue(snapshot.allowList.isEmpty());

@@ -65,7 +65,12 @@ dismiss_permission_dialog
 shot 01_status; check launch
 
 tap 'Copy results'; shot 02_copied; check copy
-tap 'Export full report'; sleep 3; shot 03_export_failed; check export
+tap 'Export report'
+tap 'Public summary (recommended)'
+shot 03_public; check public
+tap Close
+tap 'Export report'
+tap 'Full report (root)'; sleep 3; shot 03_export_failed; check export
 tap OK
 
 tap Apps; sleep 2; shot 04_apps; check apps
@@ -77,6 +82,7 @@ tap Settings; sleep 2; shot 06_app_detail; check detail
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 
+tap Diagnostics; shot 07_diagnostics; check diagnostics
 tap Timeline; shot 07_timeline; check timeline
 tap Settings; shot 08_settings; check settings
 tap Language; shot 08_language; check language

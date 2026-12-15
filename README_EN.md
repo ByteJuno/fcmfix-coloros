@@ -34,6 +34,12 @@ Update announcements: follow the Telegram channel [@ByteJuno](https://t.me/ByteJ
 
 This module does not install or replace GMS, and it is not a push relay, proxy, or keep-alive tool.
 
+## Diagnostics and reports
+
+Use **Diagnostics** to test a single app or clone for five minutes, review local trends for today, 7 or 30 days, and start overnight monitoring. The first check after four hours produces an overnight summary. Counts track GMS delivery attempts. Confirm notification display manually. Clear local history on this tab.
+
+**Status** compares hook results after firmware updates. For public feedback, export the redacted summary. Full reports require root and contain raw logs and network information.
+
 ## Risks & Privacy
 
 - This module hooks into `system_server`. Before installing, make sure you have a recovery path (such as Safe Mode or disabling LSPosed modules). If an OTA update changes firmware internals and causes a hook mismatch, the module falls back to default system behavior and reports the mismatch on the **Status** page.

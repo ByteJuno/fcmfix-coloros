@@ -13,9 +13,9 @@
     <string name="apps_permission_hint">请在系统设置中允许 FCMFix 读取应用列表，然后重新打开。</string>
     <string name="export_choose_app">选择收不到通知的应用</string>
     <string name="export_no_app">不指定应用</string>
-    <string name="export_running">正在生成报告，需要授予 Root 权限…</string>
+    <string name="export_running">正在生成报告…</string>
     <string name="export_failed">导出失败</string>
-    <string name="export_root_hint">导出完整报告需要 Root。没有 Root 时，可以先用“复制结果”反馈自查内容。</string>
+    <string name="export_root_hint">导出完整报告需要 Root。也可以选择脱敏摘要。</string>
     <string name="export_done">报告已生成</string>
     <string name="export_size">报告大小 %1$d KB。报告包含已安装应用的包名，公开发布前可以自行打码。</string>
     <string name="save_file">保存到文件</string>
@@ -32,7 +32,7 @@
     <string name="filter_fcm">包含 FCM</string>
     <string name="filter_allowed">已放行</string>
     <string name="filter_attention">需要注意</string>
-    <string name="push_received">%1$s收到推送</string>
+    <string name="push_received">%1$s检测到 GMS 发起投递</string>
     <string name="search_hint">搜索应用名称或包名</string>
     <string name="search_close">关闭搜索</string>
     <string name="search_clear">清除</string>
@@ -48,13 +48,13 @@
     <string name="clone_notifications">分身通知</string>
     <string name="standby_bucket">待机分组</string>
     <string name="push">推送</string>
-    <string name="push_none">还没有收到推送</string>
+    <string name="push_none">尚未观察到投递</string>
     <string name="push_count">%1$s · 共 %2$d 次</string>
     <string name="process">进程</string>
     <string name="process_running">运行中</string>
     <string name="process_stopped">已停止，推送时由模块拉起</string>
     <string name="process_not_running">未运行</string>
-    <string name="push_explanation">“收到推送”表示 GMS 已把消息交给该应用。收到了推送却没有弹出通知，问题通常在应用自己的通知设置或应用本身</string>
+    <string name="push_explanation">这里记录 GMS 发起的可信 FCM 广播。可到「诊断」页查看后续处理步骤并手动确认通知出现时间。</string>
     <string name="app_waiting">系统框架还没有报告这个应用，稍后刷新“状态”再看</string>
     <string name="app_allow_hint">放行后，这里会显示通知状态和推送记录</string>
     <string name="app_settings">应用设置</string>
@@ -67,7 +67,7 @@
     <string name="checking">正在检查…</string>
     <string name="feedback_hint">反馈问题时请附上自查结果。有 Root 时可以导出完整报告，其中还有系统日志。</string>
     <string name="copy_results">复制结果</string>
-    <string name="export_full">导出完整报告</string>
+    <string name="export_full">导出报告</string>
     <string name="keep_notifications">阻止应用停止时自动清除通知</string>
     <string name="keep_notifications_hint">放行的应用被系统停止时，保留它已经发出的通知</string>
     <string name="icebox">允许唤醒被冰箱冻结的应用</string>
@@ -117,4 +117,18 @@
     <string name="apps_count">显示 %1$d / %2$d 个应用</string>
     <string name="app_name">FCMFix ColorOS</string>
     <string name="module_description">修复 ColorOS 16/17 对 FCM 后台唤醒、广播投递和联网的限制</string>
+    <string name="tab_diagnostics">诊断</string>
+    <string name="primary_app">主应用</string>
+    <string name="clone_app">分身 #%1$d</string>
+    <string name="rescan_requested">已请求重新扫描 FCM 应用</string>
+    <string name="rescan_failed">发送重扫请求失败</string>
+    <string name="reconnect_unknown">暂时无法识别连接，请查看 FCM Diagnostics</string>
+    <string name="reconnect_ok">已观察到正常的 FCM 连接</string>
+    <string name="reconnect_pending">尚未观察到正常连接，请稍后刷新</string>
+    <string name="reconnect_countdown">%1$d 秒后重新检测连接…</string>
+    <string name="check_truncated">自查最多显示 300 个应用。其余应用仍按放行配置处理。</string>
+    <string name="export_choice_hint">脱敏摘要用代号代替应用和网络标识。完整报告包含包名、地址和原始日志。</string>
+    <string name="export_public">脱敏摘要（推荐）</string>
+    <string name="export_private">完整报告（需要 Root）</string>
+    <string name="export_public_size">报告大小 %1$d KB。请在分享前检查摘要内容。</string>
 </resources>

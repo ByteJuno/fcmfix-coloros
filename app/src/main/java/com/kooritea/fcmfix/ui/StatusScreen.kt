@@ -55,6 +55,7 @@ import com.kooritea.fcmfix.R
 import com.kooritea.fcmfix.ui.model.Page
 import com.kooritea.fcmfix.ui.model.Row
 import com.kooritea.fcmfix.ui.model.RowKind
+import com.kooritea.fcmfix.ui.model.RowAction
 import com.kooritea.fcmfix.ui.model.Summary
 import com.kooritea.fcmfix.ui.theme.levelColor
 import com.kooritea.fcmfix.util.SelfCheck.Level
@@ -151,9 +152,10 @@ fun StatusTab(
                             GroupCard {
                                 block.rows.forEachIndexed { index, row ->
                                     if (index > 0) RowDivider()
-                                    val action = row.action
+                                    val cooling = row.action == RowAction.ReconnectFcm && state.cooldown > 0
+                                    val action = row.action.takeUnless { cooling }
                                     CheckRowItem(
-                                        row,
+                                        if (cooling) row.copy(hint = stringResource(R.string.reconnect_countdown, state.cooldown)) else row,
                                         if (action != null) Modifier.clickable { nav.run(action) } else Modifier,
                                     )
                                 }
@@ -161,6 +163,10 @@ fun StatusTab(
                         }
                     }
                 }
+                state.comparison?.let { comparison ->
+                    item { HookComparisonCard(comparison, actions::exportCompatibility) }
+                }
+                if (report.status.truncated) item { NoteText(stringResource(R.string.check_truncated)) }
                 if (report.rows.any { it.technical }) {
                     item { SectionHeader(stringResource(R.string.system_details)) }
                     item {

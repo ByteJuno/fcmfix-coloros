@@ -64,6 +64,7 @@ import com.kooritea.fcmfix.ui.data.InstalledApp
 import com.kooritea.fcmfix.ui.data.ModuleConnection
 import com.kooritea.fcmfix.ui.model.AppCheck
 import com.kooritea.fcmfix.ui.model.AppVerdict
+import com.kooritea.fcmfix.ui.model.ProfileCheck
 import com.kooritea.fcmfix.ui.model.ReportLanguage
 import com.kooritea.fcmfix.ui.theme.levelColor
 import com.kooritea.fcmfix.util.SelfCheck.Level
@@ -115,7 +116,7 @@ fun AppItem.matches(query: String): Boolean {
     return app.label.lowercase(Locale.ROOT).contains(q) || app.packageName.lowercase(Locale.ROOT).contains(q)
 }
 
-/** "5 分钟前收到推送". */
+/** Time the framework saw GMS submit a broadcast. */
 @Composable
 fun pushText(lastPush: Long): String = stringResource(R.string.push_received, LocalRelativeTime.current(lastPush))
 
@@ -184,8 +185,11 @@ fun AppsTab(
         },
     ) { padding ->
         PullToRefreshBox(
-            isRefreshing = state.scanning && state.apps != null,
-            onRefresh = actions::scanApps,
+            isRefreshing = (state.scanning || state.refreshing) && state.apps != null,
+            onRefresh = {
+                actions.scanApps()
+                actions.refreshStatus()
+            },
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -284,11 +288,13 @@ fun AppRowItem(item: AppItem, enabled: Boolean, onToggle: (Boolean) -> Unit, onC
             Column {
                 Text(item.app.packageName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 val problem = verdict?.text
-                val lastPush = item.check?.lastPush ?: 0
+                val lastProfile = item.check?.profiles?.maxByOrNull { it.lastPush }
+                val lastPush = lastProfile?.lastPush ?: item.check?.lastPush ?: 0
                 when {
                     problem != null -> Text(problem, color = levelColor(verdict.level), style = MaterialTheme.typography.bodySmall)
                     item.allowed && lastPush > 0 -> Text(
-                        pushText(lastPush), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall,
+                        (if (lastProfile != null && lastProfile.user > 0) stringResource(R.string.clone_app, lastProfile.user) + " · " else "") + pushText(lastPush),
+                        color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -299,7 +305,7 @@ fun AppRowItem(item: AppItem, enabled: Boolean, onToggle: (Boolean) -> Unit, onC
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppDetailSheet(item: AppItem, state: AppUiState, actions: AppActions, nav: Navigation, onDismiss: () -> Unit) {
+fun AppDetailSheet(item: AppItem, state: AppUiState, actions: AppActions, nav: Navigation, onDismiss: () -> Unit, onTest: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -315,6 +321,7 @@ fun AppDetailSheet(item: AppItem, state: AppUiState, actions: AppActions, nav: N
                 actions.export(item.app.packageName)
             },
             exportable = state.connection is ModuleConnection.State.Bound,
+            onTest = onTest.takeIf { !item.check?.profiles.isNullOrEmpty() },
         )
     }
 }
@@ -330,6 +337,7 @@ fun AppDetailContent(
     onExport: () -> Unit,
     exportable: Boolean,
     modifier: Modifier = Modifier,
+    onTest: (() -> Unit)? = null,
 ) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -375,12 +383,22 @@ fun AppDetailContent(
                     RowDivider()
                     DetailRow(it.level, stringResource(R.string.standby_bucket), it.text.substringAfter(item.language.text("待机分组：", "Standby bucket: ")), it.hint)
                 }
-                RowDivider()
-                DetailRow(
-                    if (check.lastPush > 0) Level.OK else Level.INFO, stringResource(R.string.push),
-                    if (check.lastPush == 0L) stringResource(R.string.push_none) else stringResource(R.string.push_count, pushText(check.lastPush), check.pushCount),
-                    null,
-                )
+                for (profile in check.profiles.ifEmpty {
+                    listOf(ProfileCheck(0, check.notify, check.blockedChannels, check.lastPush, check.pushCount))
+                }) {
+                    RowDivider()
+                    val title = when {
+                        check.profiles.size <= 1 -> stringResource(R.string.push)
+                        profile.user == 0 -> stringResource(R.string.primary_app)
+                        else -> stringResource(R.string.clone_app, profile.user)
+                    }
+                    DetailRow(
+                        Level.INFO, title,
+                        if (profile.lastPush == 0L) stringResource(R.string.push_none)
+                        else stringResource(R.string.push_count, pushText(profile.lastPush), profile.pushCount),
+                        null,
+                    )
+                }
                 RowDivider()
                 DetailRow(
                     Level.INFO, stringResource(R.string.process),
@@ -408,6 +426,9 @@ fun AppDetailContent(
                 Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.app_settings))
+            }
+            if (onTest != null) {
+                FilledTonalButton(onClick = onTest) { Text(stringResource(R.string.test_title)) }
             }
             if (item.allowed && exportable) {
                 FilledTonalButton(onClick = onExport, modifier = Modifier.heightIn(min = 48.dp)) {

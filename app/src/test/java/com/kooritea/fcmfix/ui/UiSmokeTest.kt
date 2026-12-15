@@ -192,6 +192,22 @@ class UiSmokeTest {
     }
 
     @Test
+    fun diagnosticsSelectsAnAllowedAppAndObservesATrial() {
+        val actions = Recorder()
+        show(Samples.healthy(), actions = actions)
+        compose.onNodeWithText("诊断").performClick()
+        compose.onNodeWithText("选择应用或分身").performClick()
+        compose.onNodeWithText("Telegram").performClick()
+        compose.onNodeWithText("开始测试").performClick()
+        compose.onNodeWithText("GMS 广播匹配放行配置").assertIsDisplayed()
+        compose.onAllNodesWithText("时间线").onFirst().performClick()
+        compose.onNodeWithText("诊断").performClick()
+        compose.onNodeWithText("结束测试").performClick()
+        compose.onNodeWithText("测试结果").assertIsDisplayed()
+        assertEquals(listOf("refresh"), actions.calls)
+    }
+
+    @Test
     fun stalledFcmRowTriggersReconnectAction() {
         val actions = Recorder()
         show(Samples.problems(), actions = actions)

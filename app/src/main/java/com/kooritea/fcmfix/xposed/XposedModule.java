@@ -27,7 +27,6 @@ import com.kooritea.fcmfix.libxposed.XC_MethodHook;
 import com.kooritea.fcmfix.libxposed.XposedBridge;
 import com.kooritea.fcmfix.libxposed.XposedHelpers;
 
-import java.util.ArrayList;
 import java.util.Set;
 
 import static android.content.Context.NOTIFICATION_SERVICE;
@@ -48,7 +47,7 @@ public abstract class XposedModule {
 
     @SuppressLint("StaticFieldLeak")
     protected static volatile Context context = null;
-    private static final ArrayList<XposedModule> instances = new ArrayList<>();
+    private static boolean contextHooked;
     private static Boolean isInitReceiver = false;
     public static volatile boolean isBootComplete = false;
     private static Thread loadConfigThread = null;
@@ -64,30 +63,22 @@ public abstract class XposedModule {
 
     protected XposedModule(final ClassLoader classLoader) {
         this.classLoader = classLoader;
-        instances.add(this);
-        if (instances.size() == 1) {
-            initContext(classLoader);
-        } else if (context != null && context.getSystemService(UserManager.class).isUserUnlocked()) {
-            try {
-                onCanReadConfig();
-            } catch (Throwable e) {
-                printLog(e.getMessage());
-            }
-        }
+        initContext(classLoader);
     }
 
     public static void setSelfPackageName(String packageName) {
         selfPackageName = packageName;
     }
 
-    private static void initContext(final ClassLoader classLoader) {
+    private static synchronized void initContext(final ClassLoader classLoader) {
+        if (contextHooked) return;
         XposedHelpers.findAndHookMethod("android.content.ContextWrapper", classLoader, "attachBaseContext", Context.class, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam methodHookParam) {
                 if (context == null) {
                     context = (Context) methodHookParam.thisObject;
                     if (context.getSystemService(UserManager.class).isUserUnlocked()) {
-                        callAllOnCanReadConfig();
+                        onUserUnlocked();
                     } else {
                         IntentFilter userUnlockIntentFilter = new IntentFilter();
                         userUnlockIntentFilter.addAction(Intent.ACTION_USER_UNLOCKED);
@@ -96,24 +87,15 @@ public abstract class XposedModule {
                 }
             }
         });
+        contextHooked = true;
     }
 
-    private static void callAllOnCanReadConfig() {
+    private static void onUserUnlocked() {
         initReceiver();
-        // Upstream waited another 60 s here, but GMS reconnects and flushes the messages queued
-        // during a reboot within that minute; stopped apps would miss them. Until the config
-        // finishes loading, targetIsAllow() is false anyway.
+        // GMS flushes queued messages soon after unlock. Start loading before the first push
+        // instead of making it trigger a remote read, and never wait for Binder in a hook.
+        if ("android".equals(getSelfPackageName())) requestConfigLoad(false);
         isBootComplete = true;
-        for (XposedModule instance : instances) {
-            try {
-                instance.onCanReadConfig();
-            } catch (Throwable e) {
-                printLog(e.getMessage());
-            }
-        }
-    }
-
-    protected void onCanReadConfig() throws Throwable {
     }
 
     protected static void printLog(String text) {
@@ -125,16 +107,6 @@ public abstract class XposedModule {
                 SystemClock.elapsedRealtime());
     }
 
-    protected void checkUserDeviceUnlockAndUpdateConfig() {
-        if (context != null && context.getSystemService(UserManager.class).isUserUnlocked()) {
-            try {
-                onUpdateConfig();
-            } catch (Throwable e) {
-                printLog("更新配置文件失败: " + e.getMessage());
-            }
-        }
-    }
-
     private static final BroadcastReceiver unlockBroadcastReceive = new BroadcastReceiver() {
         public void onReceive(Context _context, Intent intent) {
             String action = intent.getAction();
@@ -143,7 +115,7 @@ public abstract class XposedModule {
                     context.unregisterReceiver(unlockBroadcastReceive);
                 } catch (Throwable ignored) {
                 }
-                callAllOnCanReadConfig();
+                onUserUnlocked();
             }
         }
     };
@@ -151,7 +123,7 @@ public abstract class XposedModule {
     protected boolean targetIsAllow(String packageName) {
         ConfigSnapshot snapshot = config;
         if (snapshot == null) {
-            checkUserDeviceUnlockAndUpdateConfig();
+            if (isBootComplete) requestConfigLoad(false);
             return false;
         }
         return snapshot.allows(packageName, FcmPackages.current());
@@ -169,13 +141,15 @@ public abstract class XposedModule {
     protected boolean getBooleanConfig(String key, boolean defaultValue) {
         ConfigSnapshot snapshot = config;
         if (snapshot == null) {
-            checkUserDeviceUnlockAndUpdateConfig();
+            if (isBootComplete) requestConfigLoad(false);
             return defaultValue;
         }
         return snapshot.options.getOrDefault(key, defaultValue);
     }
 
-    protected static synchronized void onUpdateConfig() {
+    private static synchronized void requestConfigLoad(boolean refresh) {
+        // Only an explicit settings change needs a second read during an in-flight load.
+        if (!refresh && (config != null || loadConfigThread != null)) return;
         reloadRequested = true;
         if (loadConfigThread != null) return;
         loadConfigThread = new Thread(() -> {
@@ -188,13 +162,16 @@ public abstract class XposedModule {
                     reloadRequested = false;
                 }
                 try {
+                    long start = SystemClock.elapsedRealtime();
                     SharedPreferences preferences = XposedBridge.getRemotePreferences("config");
                     if (preferences == null) throw new IllegalStateException("RemotePreferences unavailable");
                     ConfigSnapshot loaded = new ConfigSnapshot(preferences.getAll());
+                    boolean firstLoad = config == null;
                     config = loaded;
                     if (loaded.autoAllowFcm() && "android".equals(getSelfPackageName())) {
-                        FcmPackages.ensureScanned(context);
+                        FcmPackages.requestScan(context, false);
                     }
+                    if (firstLoad) printLog("Initial config loaded in " + (SystemClock.elapsedRealtime() - start) + " ms");
                 } catch (Throwable e) {
                     printLog("Remote config reload failed: " + e.getMessage());
                 }
@@ -226,9 +203,21 @@ public abstract class XposedModule {
                     public void onReceive(Context context, Intent intent) {
                         String action = intent.getAction();
                         if (ACTION_UPDATE_CONFIG.equals(action) && isConfigSender(this)) {
-                            onUpdateConfig();
+                            if (intent.getBooleanExtra(ConfigSnapshot.EXTRA_RESCAN, false)) {
+                                ConfigSnapshot snapshot = config;
+                                if ("android".equals(getSelfPackageName()) && snapshot != null && snapshot.autoAllowFcm()) {
+                                    FcmPackages.requestScan(context, true);
+                                }
+                            } else {
+                                requestConfigLoad(true);
+                            }
                         } else if (ACTION_QUERY_STATUS.equals(action) && isOrderedBroadcast() && isConfigSender(this)) {
-                            if (intent.getBooleanExtra(SelfCheck.EXTRA_CHECK, false)
+                            if (intent.getBooleanExtra(SelfCheck.EXTRA_TRACE, false)
+                                    && "android".equals(getSelfPackageName())) {
+                                Bundle answer = getResultExtras(true);
+                                SelfCheckCollector.trace(answer);
+                                setResultExtras(answer);
+                            } else if (intent.getBooleanExtra(SelfCheck.EXTRA_CHECK, false)
                                     && "android".equals(getSelfPackageName())) {
                                 answerSelfCheck(goAsync());
                             } else {
@@ -396,6 +385,7 @@ public abstract class XposedModule {
                         if (targetUid >= 0) OplusProxyFix.beginFcmDeliveryWindowForUid(target, targetUid);
                         else OplusProxyFix.beginFcmDeliveryWindow(target);
                     } else if (trusted && selfInWindow) {
+                        if (targetUid >= 0) FcmConnectionMonitor.service(target, callerUid);
                         OplusProxyFix.extendFcmDeliveryWindowIfActive(target, callerUid);
                     }
                     if (!trusted) logOnce("FCM rejected: untrusted service sender uid=" + callerUid

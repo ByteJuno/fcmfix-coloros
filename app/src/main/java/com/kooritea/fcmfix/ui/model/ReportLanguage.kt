@@ -66,6 +66,7 @@ class ReportLanguage(val locale: Locale) {
             " 条已丢弃" to " discarded",
             " 条已删除" to " discarded",
             "（分身）" to " (clone)",
+            "（用户未知）" to " (unknown user)",
             "（" to " (",
             "）" to ")",
             "，" to ", ",

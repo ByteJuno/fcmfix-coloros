@@ -1,0 +1,12 @@
+<resources>
+    <string name="hooks_firmware">Firmware compatibility</string>
+    <string name="hooks_first_reading">Saved a baseline for this firmware</string>
+    <string name="hooks_compare_next">FCMFix will compare hooks after the next system update.</string>
+    <string name="hooks_no_new_failures">No new hook failures since the last update</string>
+    <string name="hooks_new_failures">New hook failures after the update · %1$d</string>
+    <string name="hooks_build_change">%1$s → %2$s</string>
+    <string name="hooks_changed_counts">Currently failing %1$d · Recovered %2$d</string>
+    <string name="hooks_module_changed">FCMFix also changed from %1$s to %2$s. Both updates may affect these results.</string>
+    <string name="hooks_export">Export compatibility report</string>
+    <string name="report_incomplete">Report collection stopped before it finished. Please try again.</string>
+</resources>

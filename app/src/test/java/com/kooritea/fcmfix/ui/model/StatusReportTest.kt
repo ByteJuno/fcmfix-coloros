@@ -128,12 +128,12 @@ class StatusReportTest {
             rows.map { it.title },
         )
         val off = rows.single { it.packageName == "off" }
-        assertEquals("通知已关闭\n开机以来还没有收到推送 · 已停止，推送时由模块拉起", off.detail)
+        assertEquals("通知已关闭\n开机以来未观察到投递 · 已停止，推送时由模块拉起", off.detail)
         assertTrue(off.problem)
         assertEquals(RowAction.AppDetails("off"), off.action)
         val muted = rows.single { it.packageName == "muted" }
         assertFalse("A muted channel is often deliberate", muted.problem)
-        assertEquals("2 个通知类别已关闭\n1 分钟前收到推送 · 开机以来 1 次 · 未运行", muted.detail)
+        assertEquals("2 个通知类别已关闭\n1 分钟前检测到 GMS 发起投递 · 开机以来 1 次 · 未运行", muted.detail)
         assertEquals("待机分组：受限", rows.single { it.packageName == "ok.new" }.detail.substringAfter(" · ").substringBefore('\n'))
         assertEquals(Level.INFO, rows.single { it.packageName == "auto.off" }.level)
         assertEquals(RowKind.NOTE, rows.last().kind)
