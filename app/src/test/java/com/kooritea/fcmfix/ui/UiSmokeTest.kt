@@ -1,6 +1,10 @@
 package com.kooritea.fcmfix.ui
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -16,6 +20,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.kooritea.fcmfix.ui.data.InstalledApp
 import com.kooritea.fcmfix.ui.theme.FcmFixTheme
 import org.junit.Assert.assertEquals
@@ -40,6 +46,8 @@ class UiSmokeTest {
         val calls = mutableListOf<String>()
         override fun setAllowed(target: InstalledApp, allowed: Boolean) { calls += "allow ${target.packageName} $allowed" }
         override fun setAutoAllow(enabled: Boolean) { calls += "auto $enabled" }
+        override fun setKeepNotifications(enabled: Boolean) { calls += "notifications $enabled" }
+        override fun setIceBox(enabled: Boolean) { calls += "icebox $enabled" }
         override fun allowAllFcm() { calls += "allowAll" }
         override fun requestScope(scopes: List<String>) { calls += "scope $scopes" }
         override fun reconnectFcm() { calls += "reconnect" }
@@ -50,16 +58,27 @@ class UiSmokeTest {
     private fun show(state: AppUiState, tab: Tab = Tab.STATUS, settings: Boolean = false, actions: AppActions = AppActions.None) {
         compose.setContent {
             Samples.Provide {
-                FcmFixTheme(darkTheme = false, dynamicColor = false) {
+                FcmFixTheme(darkTheme = false) {
                     FcmFixScreen(state, actions, startTab = tab, startInSettings = settings)
                 }
             }
         }
     }
 
-    /** Lazy lists only compose what is on screen. */
+    /** Lazy lists only compose what is on screen (exclude COUI SnackbarHost's reverse-scrolling stack). */
     private fun scrollTo(text: String) {
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
+        val mainList = hasScrollToIndexAction() and SemanticsMatcher("forward vertical list") { node ->
+            node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.reverseScrolling == false
+        }
+        compose.onNode(mainList).performScrollToNode(hasText(text))
+        val listBounds = compose.onNode(mainList).fetchSemanticsNode().boundsInRoot
+        val targetBounds = compose.onAllNodesWithText(text).onFirst().fetchSemanticsNode().boundsInRoot
+        val clearBottom = listBounds.bottom - listBounds.height * 0.16f
+        if (targetBounds.bottom > clearBottom) {
+            compose.onNode(mainList).performTouchInput {
+                swipeUp(startY = centerY, endY = centerY - (targetBounds.bottom - clearBottom) - 48f)
+            }
+        }
     }
 
     @Test
@@ -67,6 +86,10 @@ class UiSmokeTest {
         show(Samples.healthy())
         compose.onNodeWithText("一切正常").assertIsDisplayed()
         compose.onNodeWithText("LSPosed 1.10.2 · API 101 · 系统框架 14 项 · 电池 4 项").assertExists()
+        compose.onNodeWithText("模块").assertExists()
+        compose.onNodeWithText("Google 服务").assertExists()
+        compose.onAllNodesWithText("FCM 连接（系统框架检测）").assertCountEquals(0)
+        compose.onNodeWithText("Google 服务").performClick()
         scrollTo("FCM 连接（系统框架检测）")
         compose.onNodeWithText("FCM 连接（系统框架检测）").assertIsDisplayed()
     }
@@ -169,6 +192,27 @@ class UiSmokeTest {
         compose.onNodeWithText("English").assertIsDisplayed()
         compose.onNodeWithText("简体中文").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
+    }
+
+    @Test
+    fun couiSettingsSwitchesUseTheExistingConfigActions() {
+        val actions = Recorder()
+        show(Samples.healthy(), settings = true, actions = actions)
+        compose.onNode(isToggleable() and hasAnyAncestor(hasText("保留已有通知"))).performClick()
+        compose.onNodeWithText("唤醒冰箱冻结的应用").performClick()
+        assertEquals(listOf("notifications true", "icebox true"), actions.calls)
+    }
+
+    @Test
+    fun settingsWithoutModuleKeepConfigActionsDisabled() {
+        show(Samples.inactive(), settings = true)
+        compose.onNodeWithText("保留已有通知").assertHasNoClickAction()
+        compose.onNodeWithText("唤醒冰箱冻结的应用").assertHasNoClickAction()
+        val switches = compose.onAllNodes(isToggleable()).assertCountEquals(2)
+        switches[0].assertIsNotEnabled()
+        switches[1].assertIsNotEnabled()
+        scrollTo("放行所有包含 FCM 的应用")
+        compose.onNodeWithText("放行所有包含 FCM 的应用").assertHasNoClickAction()
     }
 
     @Test

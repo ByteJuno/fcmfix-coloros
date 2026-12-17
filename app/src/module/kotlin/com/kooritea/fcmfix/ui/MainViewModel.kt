@@ -56,20 +56,6 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-sealed interface ExportState {
-    data object Idle : ExportState
-
-    /** The report can include one app's notification state and logs; offer the allowed apps. */
-    data class ChooseApp(val apps: List<Pair<String, String>>) : ExportState
-    data class ChooseFormat(val packageName: String?) : ExportState
-
-    data object Running : ExportState
-
-    data class Failed(val message: String, val full: Boolean) : ExportState
-
-    data class Done(val file: File, val full: Boolean) : ExportState
-}
-
 /**
  * State of the module app: LSPosed binding, the config in LSPosed's remote preferences, the
  * installed apps, and the self-check answered by the hooked system_server and Battery.

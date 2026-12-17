@@ -36,16 +36,22 @@
 
 ## 构建与验证
 
-本地使用 JDK 21、Android SDK 36：
+本地使用 JDK 21、Android SDK 37.0，最低运行版本为 Android 10（API 29）。
 
 ```text
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
+本地运行 `./gradlew :app:assemblePreview :app:lintPreview` 可生成 `app/build/outputs/apk/preview/app-preview.apk`。
+“FCMFix 预览”使用独立包名 `io.github.artifical0.fcmfix.coloros.preview` 和本地测试签名，可与原版共存。
+启动后从状态页进入，应用列表、时间线、诊断和历史记录都使用示例数据。开关和放行操作只在预览中生效。
+预览版不连接 LSPosed，不扫描已安装的应用，不采集真实推送和日志，也不生成或分享真实诊断报告。
+验证模块配置、推送投递和报告导出时，请使用模块构建（Debug 或 Release）。
+
 不要删除失败的测试或关闭 lint 来规避问题，也不新增 lint baseline。
 
 Hook 部分（`XposedMain`、`xposed`、`util`、`libxposed`）用 Java，运行在 system_server 和电池进程中；
-应用界面用 Kotlin + Jetpack Compose（Material 3），在 `ui` 包中。Release 用 R8 压缩，`proguard-rules.pro`
+应用界面在 `ui` 包中，用 Kotlin 和 Jetpack Compose 编写，所有页面统一使用 COUI 主题、导航、弹窗与分组控件，不引入 Material 3 控件。Release 用 R8 压缩，`proguard-rules.pro`
 保留 Hook 部分的全部类和成员，不改名、不删除，只压缩界面和依赖库。
 
 界面测试分两种：

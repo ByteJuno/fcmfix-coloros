@@ -17,6 +17,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class HistoryStoreTest {
+    @Test fun samplesStayInTheirPreviewSession() = runBlocking {
+        val wall = System.currentTimeMillis()
+        val uptime = SystemClock.elapsedRealtime()
+        val snapshot = StatusSnapshot(
+            monitorId = 1L, sampledAt = wall, sampledElapsed = uptime,
+            diagnosticEvents = listOf(DiagnosticEvent(1, wall, uptime, "push", "sample", 0)),
+        )
+        val preview = HistoryStore.inMemory()
+        preview.record(snapshot)
+        preview.record(snapshot)
+        assertEquals(1, preview.state.value.history.days.values.single().pushes)
+        val next = HistoryStore.inMemory()
+        next.record(snapshot.copy(diagnosticEvents = emptyList()))
+        assertTrue(next.state.value.history.days.values.all { it.pushes == 0 })
+    }
+
     @Test fun persistedNightAndCursorSurviveReopeningAndClearing() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val wall = System.currentTimeMillis()

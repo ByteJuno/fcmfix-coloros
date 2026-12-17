@@ -24,9 +24,10 @@ import java.time.ZoneId
 internal data class HistoryState(val history: History = History(), val failed: Boolean = false)
 
 /** App-private rollups. The UI ingests existing events on self-check, requiring no timers or alarms. */
-class HistoryStore(context: Context) {
-    private val app = context.applicationContext
-    private val file by lazy { File(app.noBackupFilesDir, "push-history-v1") }
+class HistoryStore private constructor(private val path: Lazy<File>?) {
+    constructor(context: Context) : this(context.applicationContext.let { app ->
+        lazy { File(app.noBackupFilesDir, "push-history-v1") }
+    })
     private val mutableState = MutableStateFlow(HistoryState())
     internal val state = mutableState.asStateFlow()
 
@@ -37,13 +38,14 @@ class HistoryStore(context: Context) {
     private suspend fun update(reset: Boolean = false, change: (History) -> History) = withContext(Dispatchers.IO) {
         synchronized(lock) {
             try {
-                val old = if (reset) mutableState.value.history else read()
+                val file = path?.value
+                val old = if (reset || file == null) mutableState.value.history else read(file)
                 val next = change(old).prune(LocalDate.now(), ZoneId.systemDefault())
                 // Consecutive checks by the live test often only change the timestamp. Keep the
                 // latest sample in memory. A night in progress always checkpoints its durations.
                 if (reset || old != next.copy(sampledAt = old.sampledAt, elapsed = old.elapsed) ||
                     next.sampledAt - old.sampledAt >= 60_000L || next.night?.active == true) {
-                    write(next)
+                    if (file != null) write(file, next)
                 }
                 mutableState.value = HistoryState(next)
             } catch (_: Exception) {
@@ -52,7 +54,7 @@ class HistoryStore(context: Context) {
         }
     }
 
-    private fun read(): History {
+    private fun read(file: File): History {
         val stream = try {
             file.inputStream()
         } catch (_: FileNotFoundException) {
@@ -74,7 +76,7 @@ class HistoryStore(context: Context) {
         }
     }
 
-    private fun write(history: History) = file.writeRollup {
+    private fun write(file: File, history: History) = file.writeRollup {
         writeLong(history.monitorId)
         writeLong(history.lastId)
         writeLong(history.sampledAt)
@@ -101,8 +103,11 @@ class HistoryStore(context: Context) {
         }
     }
 
-    private companion object {
-        val lock = Any()
+    companion object {
+        private val lock = Any()
+
+        /** The demo starts with fresh sample data and never reads or writes the app history file. */
+        internal fun inMemory() = HistoryStore(null)
     }
 }
 

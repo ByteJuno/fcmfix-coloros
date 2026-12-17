@@ -1,0 +1,9 @@
+<resources>
+    <string name="diagnostics_tests">Tests</string>
+    <string name="diagnostics_tests_short">Tests</string>
+    <string name="diagnostics_stats_short">Stats</string>
+    <string name="diagnostics_recent">Recent push activity</string>
+    <string name="diagnostics_attempts">GMS attempts</string>
+    <string name="diagnostics_off">Screen off</string>
+    <string name="diagnostics_extensions">Extensions</string>
+</resources>

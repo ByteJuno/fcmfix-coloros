@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">FCMFix 预览</string>
+    <string name="module_description">FCMFix 全页面交互预览</string>
+    <string name="about_summary">这里使用示例应用，操作仅在预览中生效。</string>
+    <string name="allow_all_count">共 %1$d 个示例应用</string>
+    <string name="allow_all_confirm_hint">将在预览中放行 %1$d 个示例应用。</string>
+    <string name="status_overview">推送状态概览 · 示例数据</string>
+    <string name="test_hint">选择示例应用开始测试，预览版会模拟推送过程。</string>
+    <string name="test_empty">请先在应用页放行一个示例应用。</string>
+    <string name="preview_device">这里使用示例数据，预览版不会打开系统设置或操作真实的推送服务。</string>
+    <string name="preview_export">预览到此结束。没有采集设备日志或生成报告文件。</string>
+</resources>

@@ -1,22 +1,31 @@
 apply plugin: 'com.android.application'
-apply plugin: 'org.jetbrains.kotlin.android'
 apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 
 android {
     namespace = "com.kooritea.fcmfix"
-    compileSdkVersion 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId "io.github.artifical0.fcmfix.coloros"
-        minSdkVersion 29
-        targetSdkVersion 36
-        versionCode 87
-        versionName "13.4-rc3"
+        minSdk = 29
+        targetSdk = 36
+        versionCode 88
+        versionName "13.4-rc4"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        preview {
+            // Standalone UI demo, installed alongside the signed module.
+            applicationIdSuffix ".preview"
+            versionNameSuffix "-preview"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
         release {
             // LSPosed loads the whole dex into system_server and Battery. R8 drops the unused
             // parts of the libraries; proguard-rules.pro keeps the hook side exactly as written.
@@ -35,8 +44,23 @@ android {
         }
     }
     sourceSets {
-        // collect-report.sh is bundled for the in-app "export full report".
-        main.assets.srcDirs += "$rootDir/scripts"
+        // The preview shares the UI, but has its own launcher and no module entry points.
+        main.java.setSrcDirs(['src/shared/java'])
+        main.kotlin.setSrcDirs(['src/main/kotlin'])
+        main.resources.setSrcDirs([])
+        preview.kotlin.srcDirs('src/main/java/com/kooritea/fcmfix/ui', 'src/fixtures/kotlin')
+        [debug, release].each { source ->
+            source.java.srcDir('src/main/java')
+            source.kotlin.srcDirs('src/main/java', 'src/module/kotlin')
+            source.resources.srcDir('src/main/resources')
+            source.assets.srcDir("$rootDir/scripts")
+        }
+        test.java.setSrcDirs([])
+        test.kotlin.setSrcDirs(['src/test/kotlin'])
+        [testDebug, testRelease].each { source ->
+            source.java.srcDir('src/test/java')
+            source.kotlin.srcDirs('src/test/java', 'src/fixtures/kotlin')
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -69,11 +93,14 @@ tasks.withType(Test).configureEach {
 
 dependencies {
     def composeBom = platform('androidx.compose:compose-bom:2026.06.01')
-    compileOnly 'io.github.libxposed:api:101.0.1'
-    implementation 'io.github.libxposed:interface:101.0.0'
-    implementation 'io.github.libxposed:service:101.0.0'
+    ["debug", "release"].each { variant ->
+        add(variant + 'CompileOnly', 'io.github.libxposed:api:101.0.1')
+        add(variant + 'Implementation', 'io.github.libxposed:interface:101.0.0')
+        add(variant + 'Implementation', 'io.github.libxposed:service:101.0.0')
+    }
     implementation composeBom
-    implementation 'androidx.compose.material3:material3'
+    implementation 'io.github.suqi8.coui.kmp:coui-ui-android:2.2.0'
+    implementation 'io.github.suqi8.coui.kmp:coui-preference-android:2.2.0'
     implementation 'androidx.activity:activity-compose:1.13.0'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'

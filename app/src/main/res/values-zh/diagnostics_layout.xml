@@ -1,0 +1,9 @@
+<resources>
+    <string name="diagnostics_tests">推送测试</string>
+    <string name="diagnostics_tests_short">测试</string>
+    <string name="diagnostics_stats_short">统计</string>
+    <string name="diagnostics_recent">最近有推送的应用</string>
+    <string name="diagnostics_attempts">GMS 发起投递</string>
+    <string name="diagnostics_off">熄屏投递</string>
+    <string name="diagnostics_extensions">窗口续期</string>
+</resources>
