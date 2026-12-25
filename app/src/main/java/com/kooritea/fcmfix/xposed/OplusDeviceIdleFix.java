@@ -1,9 +1,12 @@
 package com.kooritea.fcmfix.xposed;
 
+import android.app.PendingIntent;
+
 import com.kooritea.fcmfix.libxposed.XC_MethodHook;
 import com.kooritea.fcmfix.libxposed.XposedBridge;
 import com.kooritea.fcmfix.libxposed.XposedHelpers;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 
@@ -17,6 +20,8 @@ public class OplusDeviceIdleFix extends XposedModule {
             "com.android.server.OplusDeviceIdleHelper";
     private static final String OPLUS_GOOGLE_RESTRICTION_HELPER =
             "com.android.server.OplusGoogleRestrictionHelper";
+    private static final String OPLUS_GOOGLE_ALARM_RESTRICT =
+            "com.android.server.alarm.OplusGoogleAlarmRestrict";
     private static final String OPLUS_DEEP_SLEEP_HELPER =
             "com.android.server.alarm.OplusDeepSleepHelper";
     private static final String[] GOOGLE_DOZE_PACKAGES = new String[]{
@@ -29,7 +34,60 @@ public class OplusDeviceIdleFix extends XposedModule {
         super(classLoader);
         runHook("Doze whitelist", this::startHook);
         runHook("Google alarm restrict", this::startHookGoogleAlarmRestrict);
+        runHook("Google alarm type restore", this::startHookGoogleAlarmTypeRestore);
         runHook("deep-sleep alarm", this::startHookDeepSleepAlarm);
+    }
+
+    /**
+     * Backup for when OplusGoogleRestrictionHelper#isGoogleRestrct() is inlined by ART:
+     * restore original wakeup alarm types (1/3 -> 0/2) and statsTag right at
+     * OplusGoogleAlarmRestrict#updateGoogleAlarmTypeAndTag(Alarm).
+     */
+    private void startHookGoogleAlarmTypeRestore() throws Throwable {
+        Class<?> restrictClass = XposedHelpers.findClassIfExists(OPLUS_GOOGLE_ALARM_RESTRICT, classLoader);
+        if (restrictClass == null) {
+            throw new OplusHooks.NotApplicable("固件不包含 OplusGoogleAlarmRestrict");
+        }
+        Class<?> alarmClass = XposedHelpers.findClassIfExists("com.android.server.alarm.Alarm", classLoader);
+        if (alarmClass == null) {
+            throw new OplusHooks.NotApplicable("固件不包含独立的 Alarm 类");
+        }
+        final Field type = alarmClass.getDeclaredField("type");
+        final Field wakeup = alarmClass.getDeclaredField("wakeup");
+        final Field operation = alarmClass.getDeclaredField("operation");
+        final Field listenerTag = alarmClass.getDeclaredField("listenerTag");
+        final Field statsTag = alarmClass.getDeclaredField("statsTag");
+        for (Field field : new Field[]{type, wakeup, operation, listenerTag, statsTag}) {
+            field.setAccessible(true);
+        }
+        final Method makeTag = XposedHelpers.findMethodExact(
+                alarmClass, "makeTag", PendingIntent.class, String.class, int.class);
+        Method updateAlarm = XposedHelpers.findMethodExact(
+                restrictClass, "updateGoogleAlarmTypeAndTag", alarmClass);
+        XposedBridge.hookMethod(updateAlarm, new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                Object alarm = param.args[0];
+                try {
+                    if (alarm != null && wakeup.getBoolean(alarm)) {
+                        int currentType = type.getInt(alarm);
+                        if (currentType == 1 || currentType == 3) {
+                            int restoredType = currentType - 1;
+                            Object restoredTag = makeTag.invoke(
+                                    null, operation.get(alarm), listenerTag.get(alarm), restoredType);
+                            type.setInt(alarm, restoredType);
+                            statsTag.set(alarm, restoredTag);
+                            printLog("Oplus Google wakeup alarm restored: type "
+                                    + currentType + " -> " + restoredType, true);
+                        }
+                    }
+                } catch (Throwable e) {
+                    logOnce("Google alarm type restore failed: " + e);
+                }
+                param.setResult(null);
+            }
+        });
+        printLog("Oplus Google alarm type restore hook active: " + describeMethod(updateAlarm));
     }
 
     /**

@@ -21,6 +21,7 @@ public class ConfigSnapshotTest {
         assertFalse(snapshot.options.get("disableAutoCleanNotification"));
         assertFalse(snapshot.options.get("includeIceBoxDisableApp"));
         assertFalse(snapshot.autoAllowFcm());
+        assertFalse(snapshot.adaptiveWifiHeartbeat());
         assertTrue(snapshot.excludeList.isEmpty());
     }
     @Test public void autoAllowCoversFcmAppsExceptExcluded() {
@@ -55,5 +56,10 @@ public class ConfigSnapshotTest {
                 () -> new ConfigSnapshot(Collections.singletonMap("includeIceBoxDisableApp", "true")));
         assertThrows(IllegalArgumentException.class,
                 () -> new ConfigSnapshot(Collections.singletonMap("excludeList", "not a set")));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ConfigSnapshot(Collections.singletonMap("adaptiveWifiHeartbeat", "true")));
+        assertNotEquals(
+                new ConfigSnapshot(Collections.singletonMap("adaptiveWifiHeartbeat", false)).digest(),
+                new ConfigSnapshot(Collections.singletonMap("adaptiveWifiHeartbeat", true)).digest());
     }
 }

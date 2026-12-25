@@ -19,12 +19,13 @@ class ModuleConfigTest {
     fun appAndFrameworkCompareBothListsAndEveryOptionRegardlessOfOrdering() {
         val local = ModuleConfig(
             allowList = linkedSetOf("b", "a"), excludeList = linkedSetOf("z", "c"),
-            autoAllowFcm = true, keepNotifications = true,
+            autoAllowFcm = true, keepNotifications = true, adaptiveWifiHeartbeat = true,
         )
         val remote = ConfigSnapshot(
             mapOf(
                 "allowList" to linkedSetOf("a", "b"), "excludeList" to linkedSetOf("c", "z"),
                 "autoAllowFcm" to true, "disableAutoCleanNotification" to true,
+                "adaptiveWifiHeartbeat" to true,
             ),
         )
         assertEquals(remote.digest(), local.digest())
@@ -33,6 +34,7 @@ class ModuleConfigTest {
         assertNotEquals(remote.digest(), local.copy(autoAllowFcm = false).digest())
         assertNotEquals(remote.digest(), local.copy(keepNotifications = false).digest())
         assertNotEquals(remote.digest(), local.copy(iceBox = true).digest())
+        assertNotEquals(remote.digest(), local.copy(adaptiveWifiHeartbeat = false).digest())
     }
 
     @Test

@@ -138,6 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
 
     private var refreshJob: Job? = null
     private var delayedRefresh: Job? = null
+    private var rescanQueued = false
     private val configSaver = ConfigSaver(
         scope = viewModelScope,
         persist = { next ->
@@ -230,7 +231,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     }
 
     override fun scanApps() {
-        if (mutableScanning.value) return
+        if (mutableScanning.value) {
+            rescanQueued = true
+            return
+        }
         mutableScanning.value = true
         viewModelScope.launch {
             try {
@@ -243,9 +247,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
                         .first
                 }
                 mutableApps.value = scanned.sortedBy { config?.allows(it.packageName, it.includeFcm) != true }
-                if (scanned.size <= 1) mutableAppListUnreadable.value = true
+                mutableAppListUnreadable.value = scanned.size <= 1
             } finally {
                 mutableScanning.value = false
+                if (rescanQueued) {
+                    rescanQueued = false
+                    scanApps()
+                }
             }
         }
     }
@@ -287,6 +295,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     override fun setKeepNotifications(enabled: Boolean) = updateConfig { it.copy(keepNotifications = enabled) }
 
     override fun setIceBox(enabled: Boolean) = updateConfig { it.copy(iceBox = enabled) }
+
+    override fun setAdaptiveWifiHeartbeat(enabled: Boolean) = updateConfig { it.copy(adaptiveWifiHeartbeat = enabled) }
 
     override fun allowAllFcm() {
         val fcm = apps.value?.filter { it.includeFcm }?.map { it.packageName } ?: return

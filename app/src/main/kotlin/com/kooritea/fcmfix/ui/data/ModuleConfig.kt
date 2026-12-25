@@ -12,8 +12,12 @@ data class ModuleConfig(
     val keepNotifications: Boolean = false,
     /** includeIceBoxDisableApp */
     val iceBox: Boolean = false,
+    /** adaptiveWifiHeartbeat */
+    val adaptiveWifiHeartbeat: Boolean = false,
 ) {
-    fun digest(): String = ConfigSnapshot.digest(allowList, excludeList, autoAllowFcm, keepNotifications, iceBox)
+    fun digest(): String = ConfigSnapshot.digest(
+        allowList, excludeList, autoAllowFcm, keepNotifications, iceBox, adaptiveWifiHeartbeat,
+    )
 
     /** Same rule as ConfigSnapshot.allows in system_server. */
     fun allows(packageName: String, includeFcm: Boolean): Boolean =

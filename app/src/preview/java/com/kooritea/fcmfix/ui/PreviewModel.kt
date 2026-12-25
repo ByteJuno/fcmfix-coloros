@@ -125,6 +125,7 @@ internal class PreviewModel(app: Application) : AndroidViewModel(app), AppAction
     override fun setAutoAllow(enabled: Boolean) = update(config.copy(autoAllowFcm = enabled))
     override fun setKeepNotifications(enabled: Boolean) = update(config.copy(keepNotifications = enabled))
     override fun setIceBox(enabled: Boolean) = update(config.copy(iceBox = enabled))
+    override fun setAdaptiveWifiHeartbeat(enabled: Boolean) = update(config.copy(adaptiveWifiHeartbeat = enabled))
     override fun allowAllFcm() {
         update(config.copy(allowList = config.allowList + data.apps.filter { it.includeFcm }.map { it.packageName }))
         message(language.text("已在预览中放行示例应用", "Sample apps allowed in this preview"))

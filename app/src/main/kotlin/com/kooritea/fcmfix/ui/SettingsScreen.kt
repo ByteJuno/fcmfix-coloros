@@ -59,6 +59,7 @@ data class SettingsState(
     val editable: Boolean,
     val keepNotifications: Boolean,
     val iceBox: Boolean,
+    val adaptiveWifiHeartbeat: Boolean = false,
     val autoAllowFcm: Boolean,
 )
 
@@ -68,6 +69,7 @@ fun SettingsScreen(
     snackbar: SnackbarHostState,
     onKeepNotifications: (Boolean) -> Unit,
     onIceBox: (Boolean) -> Unit,
+    onAdaptiveWifiHeartbeat: (Boolean) -> Unit = {},
     onAllowAll: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onBack: () -> Unit,
@@ -149,6 +151,16 @@ fun SettingsScreen(
                             onCheckedChange = onIceBox,
                             enabled = editable,
                             startAction = { SettingIcon(R.drawable.ic_icebox, Color(0xFF12A7D6), editable) },
+                        )
+                    }
+                    item {
+                        SwitchPreference(
+                            title = stringResource(R.string.adaptive_wifi_heartbeat),
+                            summary = stringResource(R.string.adaptive_wifi_heartbeat_hint),
+                            checked = state.adaptiveWifiHeartbeat,
+                            onCheckedChange = onAdaptiveWifiHeartbeat,
+                            enabled = editable,
+                            startAction = { SettingIcon(R.drawable.ic_wifi_heartbeat, Color(0xFF009688), editable) },
                         )
                     }
                 }

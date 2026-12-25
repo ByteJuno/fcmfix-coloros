@@ -19,6 +19,7 @@ import com.kooritea.fcmfix.util.FcmTrust;
 import com.kooritea.fcmfix.util.PushRecords;
 import com.kooritea.fcmfix.util.SelfCheck;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -86,6 +87,7 @@ final class SelfCheckCollector {
         settings.add("oplus_user_change_gms_network_control="
                 + setting(() -> Settings.Global.getString(resolver, "oplus_user_change_gms_network_control")));
         settings.add("deepsleep_switch_state=" + setting(() -> Settings.Secure.getString(resolver, "deepsleep_switch_state")));
+        settings.add("adaptive_wifi_heartbeat=" + WifiHeartbeatFix.statusSummary());
         out.putStringArrayList(SelfCheck.KEY_SETTINGS, settings);
 
         if (config == null) return;
@@ -96,6 +98,8 @@ final class SelfCheckCollector {
         }
         Set<String> running = runningPackages(context);
         Object notifications = notificationService();
+        MethodCall internalNotifications = notificationInternalCall(notifications);
+        MethodCall binderNotifications = notificationBinderCall(notifications);
         int[] secondaryUsers = secondaryUsers();
         ArrayList<String> apps = new ArrayList<>();
         for (String name : allowed) {
@@ -114,9 +118,9 @@ final class SelfCheckCollector {
             Bundle app = new Bundle();
             app.putInt(SelfCheck.APP_UID, info.uid);
             app.putBoolean(SelfCheck.APP_AUTO, !config.allowList.contains(name));
-            app.putInt(SelfCheck.APP_NOTIFY, notificationsEnabled(notifications, name, info.uid));
+            app.putInt(SelfCheck.APP_NOTIFY, notificationsEnabled(internalNotifications, binderNotifications, name, info.uid));
             app.putInt(SelfCheck.APP_BLOCKED_CHANNELS, blockedChannels(notifications, name, info.uid));
-            addCloneNotificationStatus(app, notifications, name, info.uid, secondaryUsers, pushes);
+            addCloneNotificationStatus(app, internalNotifications, binderNotifications, notifications, name, info.uid, secondaryUsers, pushes);
             app.putInt(SelfCheck.APP_BUCKET, standbyBucket(context, name));
             app.putBoolean(SelfCheck.APP_STOPPED, (info.flags & ApplicationInfo.FLAG_STOPPED) != 0);
             app.putBoolean(SelfCheck.APP_RUNNING, running.contains(name));
@@ -163,7 +167,7 @@ final class SelfCheckCollector {
             reply.readException();
             return reply.readInt();
         } catch (Throwable e) {
-            XposedModule.logOnce("Self-check network policy unavailable: " + e);
+            XposedModule.logOnce("Self-check network policy unavailable: " + unwrap(e));
             return SelfCheck.UNKNOWN;
         } finally {
             data.recycle();
@@ -177,7 +181,7 @@ final class SelfCheckCollector {
             Method method = UsageStatsManager.class.getMethod("getAppStandbyBucket", String.class);
             return (Integer) method.invoke(usage, name);
         } catch (Throwable e) {
-            XposedModule.logOnce("Self-check standby bucket unavailable: " + e);
+            XposedModule.logOnce("Self-check standby bucket unavailable: " + unwrap(e));
             return SelfCheck.UNKNOWN;
         }
     }
@@ -201,7 +205,7 @@ final class SelfCheckCollector {
                 }
             }
         } catch (Throwable e) {
-            XposedModule.logOnce("Self-check running processes unavailable: " + e);
+            XposedModule.logOnce("Self-check running processes unavailable: " + unwrap(e));
         }
         return result;
     }
@@ -211,21 +215,89 @@ final class SelfCheckCollector {
         try {
             return NotificationManager.class.getMethod("getService").invoke(null);
         } catch (Throwable e) {
-            XposedModule.logOnce("Self-check notification service unavailable: " + e);
+            XposedModule.logOnce("Self-check notification service unavailable: " + unwrap(e));
             return null;
         }
     }
 
-    private static int notificationsEnabled(Object service, String name, int uid) {
-        if (service == null) return SelfCheck.UNKNOWN;
+    static final class MethodCall {
+        final Object target;
+        final Method method;
+
+        MethodCall(Object target, Method method) {
+            this.target = target;
+            this.method = method;
+        }
+
+        Object invoke(Object... args) throws Exception {
+            return method.invoke(target, args);
+        }
+    }
+
+    static Throwable unwrap(Throwable error) {
+        if (error instanceof InvocationTargetException && error.getCause() != null) {
+            return error.getCause();
+        }
+        return error;
+    }
+
+    /**
+     * NotificationManagerService$Stub#areNotificationsEnabledForPackage enforces
+     * INTERACT_ACROSS_USERS on the calling Binder identity when querying another user (such as
+     * ColorOS MultiApp 999), which fails when invoked in-process from system_server.
+     * NotificationManagerInternal skips that Binder permission check. Reflect the method on the
+     * public interface so a non-public impl class never throws IllegalAccessException.
+     */
+    private static MethodCall notificationInternalCall(Object binderService) {
+        ClassLoader loader = XposedModule.hostClassLoader();
+        if (loader == null && binderService != null) loader = binderService.getClass().getClassLoader();
+        if (loader == null) return null;
+        try {
+            Class<?> localServices = Class.forName("com.android.server.LocalServices", false, loader);
+            Class<?> internalType = Class.forName(
+                    "com.android.server.notification.NotificationManagerInternal", false, loader);
+            Object service = localServices.getMethod("getService", Class.class).invoke(null, internalType);
+            if (service == null) return null;
+            Method method = internalType.getMethod("areNotificationsEnabledForPackage", String.class, int.class);
+            return new MethodCall(service, method);
+        } catch (Throwable e) {
+            XposedModule.logOnce("Self-check internal notification service unavailable: " + unwrap(e));
+            return null;
+        }
+    }
+
+    private static MethodCall notificationBinderCall(Object binderService) {
+        if (binderService == null) return null;
         try {
             Method method = Class.forName("android.app.INotificationManager")
                     .getMethod("areNotificationsEnabledForPackage", String.class, int.class);
-            return (Boolean) method.invoke(service, name, uid) ? 1 : 0;
+            return new MethodCall(binderService, method);
         } catch (Throwable e) {
-            XposedModule.logOnce("Self-check notification state unavailable: " + e);
-            return SelfCheck.UNKNOWN;
+            XposedModule.logOnce("Self-check notification state unavailable: " + unwrap(e));
+            return null;
         }
+    }
+
+    static int notificationsEnabled(MethodCall internal, MethodCall binder, String name, int uid) {
+        Throwable failure = null;
+        if (internal != null) {
+            try {
+                return Boolean.TRUE.equals(internal.invoke(name, uid)) ? 1 : 0;
+            } catch (Throwable e) {
+                failure = e;
+            }
+        }
+        if (binder != null) {
+            try {
+                return Boolean.TRUE.equals(binder.invoke(name, uid)) ? 1 : 0;
+            } catch (Throwable e) {
+                failure = e;
+            }
+        }
+        if (failure != null) {
+            XposedModule.logOnce("Self-check notification state unavailable: " + unwrap(failure));
+        }
+        return SelfCheck.UNKNOWN;
     }
 
     private static int[] secondaryUsers() {
@@ -240,8 +312,10 @@ final class SelfCheckCollector {
     }
 
     /** Reports worst-case clone notification state across secondary users (e.g. ColorOS MultiApp 999). */
-    private static void addCloneNotificationStatus(Bundle app, Object notifications, String name,
-                                                   int primaryUid, int[] secondaryUsers, PushRecords pushes) {
+    private static void addCloneNotificationStatus(Bundle app, MethodCall internalNotifications,
+                                                   MethodCall binderNotifications, Object notifications,
+                                                   String name, int primaryUid, int[] secondaryUsers,
+                                                   PushRecords pushes) {
         if (secondaryUsers.length == 0) return;
         // Each installed secondary profile occupies six slots. The primary fields already live in app.
         long[] profiles = new long[secondaryUsers.length * 6];
@@ -252,7 +326,7 @@ final class SelfCheckCollector {
         for (int userId : secondaryUsers) {
             int cloneUid = OplusHooks.lookupPackageUidForUser(name, userId);
             if (cloneUid < 0 || cloneUid == primaryUid) continue;
-            int notify = notificationsEnabled(notifications, name, cloneUid);
+            int notify = notificationsEnabled(internalNotifications, binderNotifications, name, cloneUid);
             if (notify == 0) cloneNotify = 0;
             else if (notify > 0 && cloneNotify != 0) cloneNotify = 1;
             int blocked = blockedChannels(notifications, name, cloneUid);
@@ -291,7 +365,7 @@ final class SelfCheckCollector {
             }
             return blocked;
         } catch (Throwable e) {
-            XposedModule.logOnce("Self-check notification channels unavailable: " + e);
+            XposedModule.logOnce("Self-check notification channels unavailable: " + unwrap(e));
             return SelfCheck.UNKNOWN;
         }
     }

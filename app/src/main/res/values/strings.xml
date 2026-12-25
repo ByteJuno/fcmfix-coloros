@@ -78,6 +78,8 @@
     <string name="keep_notifications_hint">Keep existing notifications when the system stops an allowed app.</string>
     <string name="icebox">Wake frozen apps</string>
     <string name="icebox_hint">Use Ice Box to unfreeze apps on push. The first message may be lost until the next push or sync.</string>
+    <string name="adaptive_wifi_heartbeat">Adaptive Wi‑Fi heartbeat</string>
+    <string name="adaptive_wifi_heartbeat_hint">Tighten GMS heartbeat alarms only after repeated silent disconnects on the current Wi‑Fi session (e.g. proxy or NAT timeouts). Slightly higher standby drain when active.</string>
     <string name="allow_all">Allow all FCM apps</string>
     <string name="allow_all_auto">Automatic allow is already enabled.</string>
     <string name="loading_apps">Loading apps…</string>

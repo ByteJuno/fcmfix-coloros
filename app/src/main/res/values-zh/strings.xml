@@ -78,6 +78,8 @@
     <string name="keep_notifications_hint">系统停止已放行的应用时，保留该应用发出的通知</string>
     <string name="icebox">唤醒冰箱冻结的应用</string>
     <string name="icebox_hint">收到推送时通过冰箱解冻应用。首条消息可能丢失，需等下次推送或应用同步。</string>
+    <string name="adaptive_wifi_heartbeat">Wi‑Fi 自适应心跳</string>
+    <string name="adaptive_wifi_heartbeat_hint">仅在当前 Wi‑Fi 连续出现静默断连（如路由器 NAT 或代理超时）时逐步缩短 GMS 心跳间隔，切换网络自动重置；触发高档位时待机耗电会略增。</string>
     <string name="allow_all">放行所有包含 FCM 的应用</string>
     <string name="allow_all_auto">已开启自动放行，不需要再全部放行</string>
     <string name="loading_apps">正在读取应用列表…</string>

@@ -48,6 +48,7 @@ class UiSmokeTest {
         override fun setAutoAllow(enabled: Boolean) { calls += "auto $enabled" }
         override fun setKeepNotifications(enabled: Boolean) { calls += "notifications $enabled" }
         override fun setIceBox(enabled: Boolean) { calls += "icebox $enabled" }
+        override fun setAdaptiveWifiHeartbeat(enabled: Boolean) { calls += "wifiHeartbeat $enabled" }
         override fun allowAllFcm() { calls += "allowAll" }
         override fun requestScope(scopes: List<String>) { calls += "scope $scopes" }
         override fun reconnectFcm() { calls += "reconnect" }
@@ -200,7 +201,9 @@ class UiSmokeTest {
         show(Samples.healthy(), settings = true, actions = actions)
         compose.onNode(isToggleable() and hasAnyAncestor(hasText("保留已有通知"))).performClick()
         compose.onNodeWithText("唤醒冰箱冻结的应用").performClick()
-        assertEquals(listOf("notifications true", "icebox true"), actions.calls)
+        scrollTo("Wi‑Fi 自适应心跳")
+        compose.onNodeWithText("Wi‑Fi 自适应心跳").performClick()
+        assertEquals(listOf("notifications true", "icebox true", "wifiHeartbeat true"), actions.calls)
     }
 
     @Test
@@ -208,9 +211,11 @@ class UiSmokeTest {
         show(Samples.inactive(), settings = true)
         compose.onNodeWithText("保留已有通知").assertHasNoClickAction()
         compose.onNodeWithText("唤醒冰箱冻结的应用").assertHasNoClickAction()
-        val switches = compose.onAllNodes(isToggleable()).assertCountEquals(2)
+        compose.onNodeWithText("Wi‑Fi 自适应心跳").assertHasNoClickAction()
+        val switches = compose.onAllNodes(isToggleable()).assertCountEquals(3)
         switches[0].assertIsNotEnabled()
         switches[1].assertIsNotEnabled()
+        switches[2].assertIsNotEnabled()
         scrollTo("放行所有包含 FCM 的应用")
         compose.onNodeWithText("放行所有包含 FCM 的应用").assertHasNoClickAction()
     }

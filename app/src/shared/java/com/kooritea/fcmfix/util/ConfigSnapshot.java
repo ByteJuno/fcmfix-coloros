@@ -16,6 +16,7 @@ public final class ConfigSnapshot {
     public static final String AUTO_ALLOW_FCM = "autoAllowFcm";
     public static final String KEEP_NOTIFICATIONS = "disableAutoCleanNotification";
     public static final String ICE_BOX = "includeIceBoxDisableApp";
+    public static final String ADAPTIVE_WIFI_HEARTBEAT = "adaptiveWifiHeartbeat";
     public static final String EXTRA_RESCAN = "config.rescan";
     // Older hooked processes only return manualCount and autoAllow. Version the digest key
     // so an app update can recognize an older comparison format until the next reboot.
@@ -36,7 +37,7 @@ public final class ConfigSnapshot {
         allowList = packageSet(values, "allowList");
         excludeList = packageSet(values, "excludeList");
         Map<String, Boolean> flags = new HashMap<>();
-        for (String key : new String[]{KEEP_NOTIFICATIONS, ICE_BOX, AUTO_ALLOW_FCM}) {
+        for (String key : new String[]{KEEP_NOTIFICATIONS, ICE_BOX, AUTO_ALLOW_FCM, ADAPTIVE_WIFI_HEARTBEAT}) {
             Object value = values.get(key);
             if (value != null && !(value instanceof Boolean)) throw new IllegalArgumentException("Invalid " + key);
             flags.put(key, Boolean.TRUE.equals(value));
@@ -48,17 +49,30 @@ public final class ConfigSnapshot {
         return options.get(AUTO_ALLOW_FCM);
     }
 
+    public boolean adaptiveWifiHeartbeat() {
+        return options.get(ADAPTIVE_WIFI_HEARTBEAT);
+    }
+
     public String digest() {
-        return digest(allowList, excludeList, autoAllowFcm(), options.get(KEEP_NOTIFICATIONS), options.get(ICE_BOX));
+        return digest(allowList, excludeList, autoAllowFcm(),
+                options.get(KEEP_NOTIFICATIONS), options.get(ICE_BOX), options.get(ADAPTIVE_WIFI_HEARTBEAT));
     }
 
     /** Shared by the app and system_server. Only computed for self-checks, off the delivery path. */
     public static String digest(Set<String> allowed, Set<String> excluded, boolean automatic,
                                 boolean keepNotifications, boolean iceBox) {
+        return digest(allowed, excluded, automatic, keepNotifications, iceBox, false);
+    }
+
+    public static String digest(Set<String> allowed, Set<String> excluded, boolean automatic,
+                                boolean keepNotifications, boolean iceBox, boolean adaptiveWifiHeartbeat) {
         StringBuilder text = new StringBuilder();
         appendPackages(text, allowed);
         appendPackages(text, excluded);
-        text.append(automatic ? '1' : '0').append(keepNotifications ? '1' : '0').append(iceBox ? '1' : '0');
+        text.append(automatic ? '1' : '0')
+                .append(keepNotifications ? '1' : '0')
+                .append(iceBox ? '1' : '0')
+                .append(adaptiveWifiHeartbeat ? '1' : '0');
         try {
             byte[] bytes = MessageDigest.getInstance("SHA-256").digest(text.toString().getBytes(StandardCharsets.UTF_8));
             return Base64.getEncoder().encodeToString(bytes);

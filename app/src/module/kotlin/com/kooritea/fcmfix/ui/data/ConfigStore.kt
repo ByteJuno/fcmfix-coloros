@@ -26,6 +26,7 @@ object ConfigStore {
             autoAllowFcm = snapshot.autoAllowFcm(),
             keepNotifications = snapshot.options.getValue(ConfigSnapshot.KEEP_NOTIFICATIONS),
             iceBox = snapshot.options.getValue(ConfigSnapshot.ICE_BOX),
+            adaptiveWifiHeartbeat = snapshot.options.getValue(ConfigSnapshot.ADAPTIVE_WIFI_HEARTBEAT),
         )
     }
 
@@ -41,6 +42,7 @@ object ConfigStore {
             .putBoolean(ConfigSnapshot.AUTO_ALLOW_FCM, config.autoAllowFcm)
             .putBoolean(ConfigSnapshot.KEEP_NOTIFICATIONS, config.keepNotifications)
             .putBoolean(ConfigSnapshot.ICE_BOX, config.iceBox)
+            .putBoolean(ConfigSnapshot.ADAPTIVE_WIFI_HEARTBEAT, config.adaptiveWifiHeartbeat)
             // Left behind by the removed no-response notification option.
             .remove("noResponseNotification")
             .commit()

@@ -111,6 +111,7 @@ interface AppActions {
     fun setAutoAllow(enabled: Boolean)
     fun setKeepNotifications(enabled: Boolean)
     fun setIceBox(enabled: Boolean)
+    fun setAdaptiveWifiHeartbeat(enabled: Boolean)
     fun allowAllFcm()
     fun requestScope(scopes: List<String>)
     fun reconnectFcm()
@@ -126,6 +127,7 @@ interface AppActions {
         override fun setAutoAllow(enabled: Boolean) = Unit
         override fun setKeepNotifications(enabled: Boolean) = Unit
         override fun setIceBox(enabled: Boolean) = Unit
+        override fun setAdaptiveWifiHeartbeat(enabled: Boolean) = Unit
         override fun allowAllFcm() = Unit
         override fun requestScope(scopes: List<String>) = Unit
         override fun reconnectFcm() = Unit
@@ -312,11 +314,13 @@ fun FcmFixScreen(
                     editable = config != null,
                     keepNotifications = config?.keepNotifications == true,
                     iceBox = config?.iceBox == true,
+                    adaptiveWifiHeartbeat = config?.adaptiveWifiHeartbeat == true,
                     autoAllowFcm = config?.autoAllowFcm == true,
                 ),
                 snackbar = snackbar,
                 onKeepNotifications = actions::setKeepNotifications,
                 onIceBox = actions::setIceBox,
+                onAdaptiveWifiHeartbeat = actions::setAdaptiveWifiHeartbeat,
                 onAllowAll = actions::allowAllFcm,
                 onOpenUrl = nav::openUrl,
                 onBack = { settings = false },

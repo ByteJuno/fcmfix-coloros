@@ -2,12 +2,15 @@ package com.kooritea.fcmfix.xposed;
 
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
 
 import com.kooritea.fcmfix.libxposed.XC_MethodHook;
 import com.kooritea.fcmfix.libxposed.XposedBridge;
 import com.kooritea.fcmfix.libxposed.XposedHelpers;
 import com.kooritea.fcmfix.util.GoogleNetworkCompat;
+import com.kooritea.fcmfix.util.GoogleUidCache;
 import com.kooritea.fcmfix.util.NightNetworkWhitelist;
+import com.kooritea.fcmfix.util.NightReconnectScheduler;
 
 import java.lang.reflect.Method;
 
@@ -31,19 +34,37 @@ public class OplusGoogleServiceFix extends XposedModule {
             "com.android.server.hans.scene.OplusBgSceneManager";
     private static final String OPLUS_HANS_CONNECTIVITY_MANAGER =
             "com.android.server.hans.device.OplusHansConnectivityManager";
-    private static final String GOOGLE_GMS_PACKAGE = "com.google.android.gms";
+    private static final String GOOGLE_GMS_PACKAGE = GoogleUidCache.GMS_PACKAGE;
     private static final String OPLUS_NETWORK_MANAGEMENT_SERVICE =
             "com.android.server.net.OplusNetworkManagementService";
-    private static final String[] GOOGLE_NETWORK_PACKAGES = new String[]{
-            GOOGLE_GMS_PACKAGE,
-            "com.google.android.gsf",
-            "com.android.vending",
-            "com.google.android.configupdater"
-    };
+    private static final GoogleUidCache GOOGLE_UID_CACHE = new GoogleUidCache();
+    private static final int FIREWALL_RULE_ALLOW = 1;
     private static final int FIREWALL_RULE_REJECT = 2;
     private static final String GOOGLE_RESTRICT_CHANGE = "oplus.intent.action.google_restrict_change";
     private static final String OSENSE_RES_MANAGER_SERVICE =
             "com.android.server.oplus.osense.OsenseResManagerService";
+    private static final long NIGHT_RECONNECT_DELAY_MS = 3_000L;
+    private volatile android.os.Handler mainHandler;
+    private final NightReconnectScheduler nightReconnect = new NightReconnectScheduler(
+            new NightReconnectScheduler.Timer() {
+                @Override
+                public void schedule(Runnable task, long delayMs) {
+                    mainHandler().postDelayed(task, delayMs);
+                }
+
+                @Override
+                public void cancel(Runnable task) {
+                    android.os.Handler handler = mainHandler;
+                    if (handler != null) handler.removeCallbacks(task);
+                }
+            },
+            NIGHT_RECONNECT_DELAY_MS,
+            () -> requestGmsReconnect("night network restored"));
+
+    private synchronized android.os.Handler mainHandler() {
+        if (mainHandler == null) mainHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        return mainHandler;
+    }
 
     public OplusGoogleServiceFix(ClassLoader classLoader) {
         super(classLoader);
@@ -99,15 +120,32 @@ public class OplusGoogleServiceFix extends XposedModule {
         printLog("Oplus deep-sleep GMS force-stop hook active: " + describeMethod(method));
     }
 
+    static void onPackageChanged(String packageName) {
+        GOOGLE_UID_CACHE.onPackageChanged(packageName);
+    }
+
+    static void clearGoogleRestrictBroadcastIfNeeded(Intent intent) {
+        if (intent == null || !GOOGLE_RESTRICT_CHANGE.equals(intent.getAction())
+                || !intent.getBooleanExtra("restrict_enable", false)) {
+            return;
+        }
+        intent.putExtra("restrict_enable", false);
+        printLog("Oplus Google restrict broadcast cleared in system_server", true);
+    }
+
     /**
      * Battery broadcasts google_restrict_change(restrict_enable=true) when its Google probe
      * fails. Three system_server receivers act on it: OplusGoogleRestrictionHelper (GMS wakeup
      * alarms downgraded), AppStandbyControllerExtImpl (RARE bucket) and
      * OplusNetworkPolicyManagerServiceEx. The battery-scope hook clears the flag at the sender;
-     * this clears it at the Binder entry so a missing battery scope, or an inlined getter such
-     * as isGoogleRestrct(), cannot leave GMS restricted. List updates still go through.
+     * this clears it at the Binder entry (reusing BroadcastFix's single entry hook when active)
+     * so a missing battery scope or an inlined getter cannot leave GMS restricted.
      */
     private void startHookGoogleRestrictBroadcast() {
+        if (BroadcastFix.isEntryHookActive()) {
+            printLog("Oplus Google restrict broadcast hook active: shared with BroadcastFix entry");
+            return;
+        }
         String[] classes = new String[]{
                 "com.android.server.am.ActivityManagerService",
                 "com.android.server.am.BroadcastController"
@@ -131,15 +169,9 @@ public class OplusGoogleServiceFix extends XposedModule {
                 XposedBridge.hookMethod(method, new XC_MethodHook() {
                     @Override
                     protected void beforeHookedMethod(MethodHookParam param) {
-                        Object arg = param.args[index];
-                        if (!(arg instanceof Intent)) return;
-                        Intent intent = (Intent) arg;
-                        if (!GOOGLE_RESTRICT_CHANGE.equals(intent.getAction())
-                                || !intent.getBooleanExtra("restrict_enable", false)) {
-                            return;
+                        if (param.args[index] instanceof Intent) {
+                            clearGoogleRestrictBroadcastIfNeeded((Intent) param.args[index]);
                         }
-                        intent.putExtra("restrict_enable", false);
-                        printLog("Oplus Google restrict broadcast cleared in system_server", true);
                     }
                 });
                 hooks++;
@@ -180,8 +212,9 @@ public class OplusGoogleServiceFix extends XposedModule {
                     int uid = (Integer) param.args[1];
                     if ((Integer) param.args[2] != FIREWALL_RULE_REJECT || !isGoogleNetworkUid(uid)
                             || !OplusBatteryNetworkFix.batteryIgnoresGmsUserSet()) return;
-                    param.setResult(null);
-                    printLog("Oplus Google network reject dropped: uid=" + uid
+                    // Replace reject with allow so any stale kernel rule installed earlier is cleared.
+                    param.args[2] = FIREWALL_RULE_ALLOW;
+                    printLog("Oplus Google network reject replaced with allow: uid=" + uid
                             + ", type=" + param.args[0], true);
                 }
             });
@@ -193,15 +226,14 @@ public class OplusGoogleServiceFix extends XposedModule {
 
     private static boolean isGoogleNetworkUid(int uid) {
         if (context == null) return false;
-        int appId = uid % 100_000;
         PackageManager packageManager = context.getPackageManager();
-        for (String packageName : GOOGLE_NETWORK_PACKAGES) {
+        return GOOGLE_UID_CACHE.isGoogleNetworkUid(uid, packageName -> {
             try {
-                if (packageManager.getPackageUid(packageName, 0) % 100_000 == appId) return true;
+                return packageManager.getPackageUid(packageName, 0);
             } catch (PackageManager.NameNotFoundException ignored) {
+                return -1;
             }
-        }
-        return false;
+        }, SystemClock.elapsedRealtime());
     }
 
     /**
@@ -237,13 +269,15 @@ public class OplusGoogleServiceFix extends XposedModule {
 
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
-                    if ((Integer) param.args[1] != 1 || !(param.getResult() instanceof Integer)
-                            || (Integer) param.getResult() != 0 || context == null) {
+                    if (!(param.getResult() instanceof Integer) || (Integer) param.getResult() != 0 || context == null) {
                         return;
                     }
-                    // Give netd a moment to drop the whitelist chain before GMS reconnects.
-                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                            () -> requestGmsReconnect("night network restored"), 3000);
+                    if ((Integer) param.args[1] == 1) {
+                        // Give netd a moment to drop the whitelist chain before GMS reconnects.
+                        nightReconnect.onRestored();
+                    } else if (nightReconnect.onDisabled()) {
+                        printLog("GCM_RECONNECT cancelled (night network re-disabled)", true);
+                    }
                 }
             });
             hooks++;

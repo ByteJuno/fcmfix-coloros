@@ -48,6 +48,7 @@ public abstract class XposedModule {
     @SuppressLint("StaticFieldLeak")
     protected static volatile Context context = null;
     private static boolean contextHooked;
+    private static volatile ClassLoader hostClassLoader;
     private static Boolean isInitReceiver = false;
     public static volatile boolean isBootComplete = false;
     private static Thread loadConfigThread = null;
@@ -72,6 +73,7 @@ public abstract class XposedModule {
 
     private static synchronized void initContext(final ClassLoader classLoader) {
         if (contextHooked) return;
+        hostClassLoader = classLoader;
         XposedHelpers.findAndHookMethod("android.content.ContextWrapper", classLoader, "attachBaseContext", Context.class, new XC_MethodHook() {
             @Override
             protected void afterHookedMethod(MethodHookParam methodHookParam) {
@@ -95,6 +97,7 @@ public abstract class XposedModule {
         // GMS flushes queued messages soon after unlock. Start loading before the first push
         // instead of making it trigger a remote read, and never wait for Binder in a hook.
         if ("android".equals(getSelfPackageName())) requestConfigLoad(false);
+        else if ("com.oplus.battery".equals(getSelfPackageName())) OplusBatteryNetworkFix.onBatteryContextReady();
         isBootComplete = true;
     }
 
@@ -168,8 +171,11 @@ public abstract class XposedModule {
                     ConfigSnapshot loaded = new ConfigSnapshot(preferences.getAll());
                     boolean firstLoad = config == null;
                     config = loaded;
-                    if (loaded.autoAllowFcm() && "android".equals(getSelfPackageName())) {
-                        FcmPackages.requestScan(context, false);
+                    if ("android".equals(getSelfPackageName())) {
+                        WifiHeartbeatFix.onConfigUpdated(loaded);
+                        if (loaded.autoAllowFcm()) {
+                            FcmPackages.requestScan(context, false);
+                        }
                     }
                     if (firstLoad) printLog("Initial config loaded in " + (SystemClock.elapsedRealtime() - start) + " ms");
                 } catch (Throwable e) {
@@ -248,7 +254,13 @@ public abstract class XposedModule {
                 context.registerReceiver(new BroadcastReceiver() {
                     public void onReceive(Context context, Intent intent) {
                         if (intent.getData() != null) {
-                            FcmPackages.onPackageChanged(context, intent.getData().getSchemeSpecificPart());
+                            String pkg = intent.getData().getSchemeSpecificPart();
+                            FcmPackages.onPackageChanged(context, pkg);
+                            OplusGoogleServiceFix.onPackageChanged(pkg);
+                            if (Intent.ACTION_PACKAGE_REMOVED.equals(intent.getAction())
+                                    && !intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) {
+                                OplusProxyFix.clearFcmDeliveryWindow(pkg);
+                            }
                         }
                     }
                 }, packageFilter);
@@ -377,7 +389,7 @@ public abstract class XposedModule {
                     boolean gms = isGmsUid(callerUid);
                     String[] packages = context.getPackageManager().getPackagesForUid(callerUid);
                     boolean selfInWindow = packages != null && java.util.Arrays.asList(packages).contains(target)
-                            && OplusProxyFix.isInFcmDeliveryWindow(callerUid);
+                            && OplusProxyFix.isInFcmDeliveryWindow(callerUid, target);
                     boolean gcmBind = "isAllowStartFromBindService".equals(methodName)
                             && "bsgcm".equals(param.args[5]);
                     boolean trusted = FcmTrust.allowsService(intent.getAction(), gms, selfInWindow, gcmBind);
@@ -404,6 +416,10 @@ public abstract class XposedModule {
     protected boolean isFCMIntent(Intent intent) {
         String action = intent.getAction();
         return isFCMAction(action);
+    }
+
+    static ClassLoader hostClassLoader() {
+        return hostClassLoader;
     }
 
     protected static String getSelfPackageName() {
