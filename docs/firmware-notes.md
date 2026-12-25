@@ -32,8 +32,8 @@
 
 | 限制 | 位置 | 处理 |
 | --- | --- | --- |
-| Google 探测失败后禁网 | 电池 `GoogleRestrictionController`：`setUidPolicy(uid, 4)`，经 `networking_control` 到 `OplusNetworkManagementService.setFirewallUidRuleForNetworkType`；开机完成 5 秒后也探测一次 | 电池进程把写入改为 `POLICY_NONE`；系统框架丢弃 GMS、GSF、Play、ConfigUpdater 的拒绝规则（按 appId，仅当电池组件声明 `IgnoreGmsUserSet=true`） |
-| Google 限制广播 | 探测失败时广播 `oplus.intent.action.google_restrict_change`：`OplusGoogleAlarmRestrict` 把 GMS 闹钟降级为不唤醒，`AppStandbyControllerExtImpl` 放入待机分组 40 | 电池进程和 `broadcastIntentWithFeature` 入口都把 `restrict_enable=true` 改为 `false`；`isGoogleRestrct()` 返回 `false` 兜底 |
+| Google 探测失败后禁网 | 电池 `GoogleRestrictionController`：`setUidPolicy(uid, 4)`，经 `networking_control` 到 `OplusNetworkManagementService.setFirewallUidRuleForNetworkType`；开机完成 5 秒后也探测一次 | 电池进程把写入改为 `POLICY_NONE`（`IgnoreGmsUserSet=true` 时启动阶段还会主动检查并清除残留 `POLICY_REJECT_ALL`）；系统框架把 GMS、GSF、Play、ConfigUpdater 的拒绝规则改写为放行（rule 1，按缓存的 appId，仅当电池组件声明 `IgnoreGmsUserSet=true`） |
+| Google 限制广播 | 探测失败时广播 `oplus.intent.action.google_restrict_change`：`OplusGoogleAlarmRestrict` 把 GMS 闹钟降级为不唤醒，`AppStandbyControllerExtImpl` 放入待机分组 40 | 电池进程和复用的 `BroadcastFix` 单一 `broadcastIntentWithFeature` 入口都把 `restrict_enable=true` 改为 `false`；`isGoogleRestrct()` 返回 `false` 并辅以 `OplusGoogleAlarmRestrict#updateGoogleAlarmTypeAndTag(Alarm)` 恢复唤醒闹钟类型兜底 |
 | GMS 受限状态 | `OplusBgSceneManager.isGmsRestricted()`：丢弃 GMS/GSF 唤醒锁、OGuard 耗电管控、限制前台应用唤醒 GMS | getter 恒为 `false`；`updateGmsRestrict`、`registerGmsRestrictObserver` 空实现，getter 被内联也不受影响 |
 | 弱信号防火墙 | `OplusHansConnectivityManager.setWeakSignalUidFireWallChain`、`OplusHansRestriction.isBlockedAlarmPolicy` | `isWeakSignalNetWhiteList` 对 GMS/GSF/Play 返回 `true` |
 | 应用分类、GCM bind | `OplusStartupStrategy.isAppClassifyRestricted`、`OplusAppStartupManager.isAllowStartFromBindService`（`bsgcm` / `system[gcm]`） | 允许列表内的真实 FCM 放行 |
@@ -41,7 +41,7 @@
 | 云控恶意应用名单 | `MaliciousRestrictPolicy.shouldPreventBroadcastByMaliciousCheck` / `shouldPreventServiceByMaliciousCheck` | 广播按 `BroadcastRecord` 核验；服务只放行真实 GMS 或投递窗口内目标自身 |
 | 关联启动限制 | `OplusLinkStartManager.handleProcessBroadcastStartLocked` | 可信 FCM 放行 |
 | 广播代理 | `BroadcastProxyAction.enqueueProxyBroadcastLocked`：Osense 在游戏、相机等场景暂存冷进程广播，action 列表由云控下发 | 真实 GMS 发给允许列表目标的 RECEIVE 不代理 |
-| 深度睡眠按应用断网 | 电池 `ControllerCenter` 的白名单含 `com.heytap.mcs`、VoWiFi 等，不含 GMS，最终到 `OAppNetControlService.networkDisableWhiteList` | 系统框架在开始断网时补入 GMS UID，恢复 3 秒后发 `GCM_RECONNECT`；电池进程在 `OAppNetControlManager.networkDisableWhiteList(List,int)` 也补入 |
+| 深度睡眠按应用断网 | 电池 `ControllerCenter` 的白名单含 `com.heytap.mcs`、VoWiFi 等，不含 GMS，最终到 `OAppNetControlService.networkDisableWhiteList` | 系统框架在开始断网时补入 GMS UID，恢复 3 秒后发 `GCM_RECONNECT`（若期间再次进入断网 `enable != 1` 则立即取消待发重连）；电池进程在 `OAppNetControlManager.networkDisableWhiteList(List,int)` 也补入 |
 | 深度睡眠恢复后强停 GMS | `ControllerCenter.onScreenOn` → Osense `CommonExternalClean` strategy 2，reason `DeepSleepLogicDisNetRestore` | 只跳过这一次强停，其他清理不受影响 |
 | 深度睡眠闹钟延后 | `OplusDeepSleepHelper.filterDeepSleepAlarm` / `ruleMatchDeepSleepAlarm` | GMS/GSF 闹钟不延后 |
 | Hans 作业限制 | `OplusHansManager.checkJobIfRestricted` | 投递窗口内的 UID 不拦截 |
@@ -107,9 +107,9 @@ ColorOS 16 的入口不同：
 
 - 上游 PR #262 的 Doze 修复：清空已合并的白名单后用 `mDefaultWhitelist` 重建，而该列表不含 GMS，还会丢失区域和 RUS 条目，所以只追加缺失的包；
 - UnifiedPush action：与“只信任真实 GMS 发送者”的模型冲突；
-- `shouldPreventStartProcess` 放行：17 上该方法只拦伪造的进程记录，放行反而让伪造记录继续启动；
-- `isAllowStartService`、`skipScheduleReceiver*` 整体放行：范围过宽，已由带来源核验的放行覆盖；
-- 投递窗口 60 秒：保留 20 秒；
+- `shouldPreventStartProcess` 放行：ColorOS 17（SDK 37+）上该方法只拦伪造的进程记录，已按 `NotApplicable` 跳过；仅在 ColorOS 16 及以下（如 PHK110）且位于活跃 FCM 投递窗口内时放行；
+- `isAllowStartService` 整体放行：范围过宽，未采纳；`checkReceiverIfRestricted` 与 `skipScheduleReceiver*` 仅在严格通过 `trustedDelivery`（`BroadcastRecord` + GMS UID + `RECEIVE`）时放行；
+- 固定 60 秒投递窗口：初始窗口保持 20 秒，仅在目标应用拉起自身消息服务时按需续期至最高 60 秒；
 - Ice Box 同步激活：与不阻塞广播线程的设计相反。
 
 ## 尚未核实

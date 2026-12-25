@@ -75,10 +75,14 @@ public class AutoStartFix extends XposedModule {
     }
 
     /**
-     * ColorOS 16/17 (incl. PHK110): shouldPreventStartProcess(AMS, ProcessRecord) carries no
-     * Intent, so exempt only a UID inside an active FCM delivery window.
+     * ColorOS 16 (incl. PHK110): shouldPreventStartProcess(AMS, ProcessRecord) carries no
+     * Intent, so exempt only a UID inside an active FCM delivery window. On ColorOS 17
+     * (SDK 37+) this method only blocks forged process records, so skip it there.
      */
     private void startHookProcessStart() throws OplusHooks.NotApplicable {
+        if (android.os.Build.VERSION.SDK_INT >= 37) {
+            throw new OplusHooks.NotApplicable("ColorOS 17 上 shouldPreventStartProcess 仅用于拦截伪造进程记录，不对其放行");
+        }
         Class<?> startupManager = XposedHelpers.findClassIfExists(CLASS_OPLUS_STARTUP_MANAGER, classLoader);
         int hookCount = 0;
         if (startupManager != null) {

@@ -27,13 +27,14 @@ ColorOS 在哪些位置限制 FCM，模块改了什么。每个 Hook 点的固�
 
 - 核验 GMS 真实 UID、精确的 FCM action 和明确目标后，为放行的应用补充 `FLAG_INCLUDE_STOPPED_PACKAGES`，让广播到达已停止的应用；
 - 只对放行的目标应用绕过应用分类、自启动、GCM bind、service 启动、冷启动拦截、云控名单和关联启动限制，并解除必要的冻结和代理限制；
-- 每次有效 FCM 到达后，只为目标 UID 建立 20 秒投递窗口：暂时阻止 Hans 重新冻结、Osense 广播代理和 `OAppNetControlService` 关闭 socket，
-  应用在窗口内请求消息服务时可续期，单次投递最长保护 45 秒。窗口结束后恢复系统原有的省电策略。
+- 每次有效 FCM 到达后，只为目标 UID 建立 20 秒投递窗口（包名与窗口原子绑定，防共享 UID 串用）：暂时阻止 Hans 重新冻结、Osense 广播代理和 `OAppNetControlService` 关闭 socket，
+  应用在窗口内请求消息服务时可续期，单次投递最长保护 60 秒。窗口结束后恢复系统原有的省电策略。
 - 为 GMS、GSF 和 Play 商店补充缺失的 Doze 条目，保留 ColorOS 原有白名单；
-- 让系统始终认为 GMS 不受限，避免 GMS/GSF 的唤醒锁被丢弃、闹钟被降级，或前台应用唤醒 GMS 被限制；
-- 熄屏弱信号和深度睡眠按应用断网时放行 GMS，GMS 的闹钟不再等待网络恢复；网络恢复后再发一次重连请求，并跳过恢复时对 GMS 的强制停止。整机断网无法阻止；
-- 电池组件声明 `IgnoreGmsUserSet=true` 时，丢弃系统针对 Google 核心包下发的禁网规则，不依赖电池作用域。这一层分不清规则来自电池组件还是流量管理，
+- 让系统始终认为 GMS 不受限，避免 GMS/GSF 的唤醒锁被丢弃、闹钟被降级，或前台应用唤醒 GMS 被限制；新增 `OplusGoogleAlarmRestrict#updateGoogleAlarmTypeAndTag` 兜底恢复被降级的 Google 唤醒闹钟；
+- 熄屏弱信号和深度睡眠按应用断网时放行 GMS，GMS 的闹钟不再等待网络恢复；网络恢复 3 秒后再发一次重连请求（若同秒内又重新禁用深度睡眠白名单，如 `mcs pid onChange`，则自动取消待发重连），并跳过恢复时对 GMS 的强制停止。整机断网无法阻止；
+- 电池组件声明 `IgnoreGmsUserSet=true` 时，把系统针对 Google 核心包下发的拒绝规则改写为放行（ALLOW），同时清除历史残留规则，不依赖电池作用域。这一层分不清规则来自电池组件还是流量管理，
   所以没有这一声明的系统上不生效，用户手动设置的联网权限保持不变；
+- 可选开启“Wi‑Fi 自适应心跳”（默认关闭），仅在当前 Wi‑Fi 反复发生静默断连时逐步缩短 `GCM_HB_ALARM` 间隔，无需 GMS 作用域或定位权限；
 - 可选阻止系统在应用停止时自动删除它已有的通知。
 
 ### 电池作用域
@@ -44,7 +45,7 @@ ColorOS 在哪些位置限制 FCM，模块改了什么。每个 Hook 点的固�
   需要针对该固件复查；
 - 把 `oplus.intent.action.google_restrict_change` 广播中的 `restrict_enable=true` 改为 `false`，名单更新照常下发；
 - 电池组件声明忽略用户设置时，把旧的“用户改过”标记视为未设置，让电池组件重新接管这些包
-  （见[流量管理里没有 Google 入口](report-issue.md#流量管理里没有-google-入口)）。
+  （见[流量管理里没有 Google 入口](report-issue.md#流量管理里没有-google-入口)）；启动阶段还会通过 `OplusNetworkingControlManager` 主动检查并清除残留的 `POLICY_REJECT_ALL`。
 
 下发深度睡眠联网白名单前，也在这里补入 GMS，兼容 ColorOS 16 的名单构造方式。
 
