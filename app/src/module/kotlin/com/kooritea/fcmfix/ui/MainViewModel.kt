@@ -19,12 +19,19 @@ import com.kooritea.fcmfix.ui.data.InstalledApps
 import com.kooritea.fcmfix.ui.data.ModuleConfig
 import com.kooritea.fcmfix.ui.data.ModuleConnection
 import com.kooritea.fcmfix.ui.data.ReportExporter
+import com.kooritea.fcmfix.ui.data.HistoryStore
+import com.kooritea.fcmfix.ui.data.HookHistory
+import com.kooritea.fcmfix.ui.model.HookComparison
 import com.kooritea.fcmfix.ui.data.StatusQuery
 import com.kooritea.fcmfix.ui.model.LocalConfig
 import com.kooritea.fcmfix.ui.model.ReportEnv
 import com.kooritea.fcmfix.ui.model.StatusReport
 import com.kooritea.fcmfix.ui.model.StatusSnapshot
 import com.kooritea.fcmfix.util.HookStatus
+import com.kooritea.fcmfix.util.SelfCheck
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,19 +56,6 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-sealed interface ExportState {
-    data object Idle : ExportState
-
-    /** The report can include one app's notification state and logs; offer the allowed apps. */
-    data class ChooseApp(val apps: List<Pair<String, String>>) : ExportState
-
-    data object Running : ExportState
-
-    data class Failed(val message: String) : ExportState
-
-    data class Done(val file: File) : ExportState
-}
-
 /**
  * State of the module app: LSPosed binding, the config in LSPosed's remote preferences, the
  * installed apps, and the self-check answered by the hooked system_server and Battery.
@@ -76,6 +70,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     }
 
     val connection: StateFlow<ModuleConnection.State> = ModuleConnection.state
+    override val history = HistoryStore(app)
+    private val statusLock = Mutex()
+    private val mutableCompatibility = MutableStateFlow<HookComparison?>(null)
+    val compatibility = mutableCompatibility.asStateFlow()
+    private val mutableCooldown = MutableStateFlow(0)
+    val cooldown = mutableCooldown.asStateFlow()
 
     private val mutableConfig = MutableStateFlow<ModuleConfig?>(null)
 
@@ -138,6 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
 
     private var refreshJob: Job? = null
     private var delayedRefresh: Job? = null
+    private var rescanQueued = false
     private val configSaver = ConfigSaver(
         scope = viewModelScope,
         persist = { next ->
@@ -187,15 +188,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         null
     }
 
+    /** The report and the history share one sample. A concurrent export queues a new sample. */
+    private suspend fun collectStatus(): Answer = statusLock.withLock {
+        val bundle = try {
+            StatusQuery.query(app)
+        } catch (e: RuntimeException) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "Self-check unavailable", e)
+            android.os.Bundle()
+        }
+        val config = configSaver.committed ?: mutableConfig.value
+        val next = withContext(Dispatchers.Default) {
+            Answer(StatusSnapshot.from(bundle), config?.let { LocalConfig(it.allowList.size, it.autoAllowFcm, it.digest()) })
+        }
+        answer.value = next
+        history.record(next.snapshot)
+        mutableCompatibility.value = HookHistory.record(app, next.snapshot, versionName)
+        next
+    }
+
     /** Called on every resume: pushes may have arrived, or a setting was changed elsewhere. */
     override fun refreshStatus() {
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
             mutableRefreshing.value = true
             try {
-                val bundle = StatusQuery.query(app)
-                val local = (configSaver.committed ?: mutableConfig.value)?.let { LocalConfig(it.allowList.size, it.autoAllowFcm) }
-                answer.value = Answer(StatusSnapshot.from(bundle), local)
+                collectStatus()
             } finally {
                 mutableRefreshing.value = false
             }
@@ -213,7 +231,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     }
 
     override fun scanApps() {
-        if (mutableScanning.value) return
+        if (mutableScanning.value) {
+            rescanQueued = true
+            return
+        }
         mutableScanning.value = true
         viewModelScope.launch {
             try {
@@ -226,9 +247,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
                         .first
                 }
                 mutableApps.value = scanned.sortedBy { config?.allows(it.packageName, it.includeFcm) != true }
-                if (scanned.size <= 1) mutableAppListUnreadable.value = true
+                mutableAppListUnreadable.value = scanned.size <= 1
             } finally {
                 mutableScanning.value = false
+                if (rescanQueued) {
+                    rescanQueued = false
+                    scanApps()
+                }
             }
         }
     }
@@ -247,7 +272,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
             display = Build.DISPLAY,
             versionName = versionName,
             localConfig = answer.local,
-            now = System.currentTimeMillis(),
+            now = answer.snapshot.sampledAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
             label = { name -> labels?.get(name) ?: label(name) },
             relativeTime = { time -> language.relativeTime(time) },
             language = language,
@@ -270,6 +295,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     override fun setKeepNotifications(enabled: Boolean) = updateConfig { it.copy(keepNotifications = enabled) }
 
     override fun setIceBox(enabled: Boolean) = updateConfig { it.copy(iceBox = enabled) }
+
+    override fun setAdaptiveWifiHeartbeat(enabled: Boolean) = updateConfig { it.copy(adaptiveWifiHeartbeat = enabled) }
 
     override fun allowAllFcm() {
         val fcm = apps.value?.filter { it.includeFcm }?.map { it.packageName } ?: return
@@ -318,16 +345,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
         }
     }
 
+    override fun rescan() {
+        val sent = try {
+            ConfigStore.requestRescan(app)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "rescan", e)
+            false
+        }
+        message(app.getString(if (sent) R.string.rescan_requested else R.string.rescan_failed))
+        if (sent) refreshSoon()
+    }
+
+    override suspend fun recentTrace(): StatusSnapshot = try {
+        StatusSnapshot.from(StatusQuery.query(app, SelfCheck.EXTRA_TRACE))
+    } catch (e: RuntimeException) {
+        if (e is CancellationException) throw e
+        Log.w(TAG, "trace", e)
+        StatusSnapshot()
+    }
+
     override fun reconnectFcm() {
+        if (mutableCooldown.value > 0) return
+        mutableCooldown.value = 3
         viewModelScope.launch {
-            val sent = StatusQuery.reconnectFcm(app)
-            if (sent) {
+            try {
+                if (!StatusQuery.reconnectFcm(app)) {
+                    message(app.getString(R.string.reconnect_failed))
+                    return@launch
+                }
                 message(app.getString(R.string.reconnect_sent))
-                delay(3500)
-                refreshJob?.join()
-                refreshStatus()
-            } else {
+                for (seconds in 3 downTo 1) {
+                    mutableCooldown.value = seconds
+                    delay(1000)
+                }
+                val fresh = collectStatus().snapshot
+                val result = when {
+                    !fresh.answered || fresh.fcmState == SelfCheck.UNKNOWN || fresh.fcmState == SelfCheck.FCM_UNOBSERVABLE -> R.string.reconnect_unknown
+                    fresh.fcmState == SelfCheck.FCM_CONNECTED && fresh.fcmStall == null -> R.string.reconnect_ok
+                    else -> R.string.reconnect_pending
+                }
+                message(app.getString(result))
+            } catch (e: RuntimeException) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "reconnect", e)
                 message(app.getString(R.string.reconnect_failed))
+            } finally {
+                mutableCooldown.value = 0
             }
         }
     }
@@ -345,19 +408,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application), A
     }
 
     override fun export(packageName: String?) {
+        if (mutableExport.value != ExportState.Running) mutableExport.value = ExportState.ChooseFormat(packageName)
+    }
+
+    override fun exportCompatibility() {
+        val comparison = compatibility.value ?: return
+        createReport(false) { language -> ReportExporter.exportCompatibility(app, comparison, language) }
+    }
+
+    fun exportSelected(full: Boolean) {
+        val selection = mutableExport.value as? ExportState.ChooseFormat ?: return
+        createReport(full) { language ->
+            val fresh = collectStatus()
+            if (full) {
+                val logs = StatusQuery.query(app, HookStatus.EXTRA_LOGS)
+                val appendix = withContext(Dispatchers.IO) {
+                    val text = buildReport(fresh, connection.value, apps.value).toText()
+                    "\n== " + app.getString(R.string.self_check) + "\n" + text + "\n" + ReportExporter.logsText(logs, language)
+                }
+                ReportExporter.export(app, selection.packageName, appendix)
+            } else {
+                ReportExporter.exportPublic(app, selection.packageName, fresh.snapshot, versionName, language, compatibility.value)
+            }
+        }
+    }
+
+    private fun createReport(full: Boolean, generate: suspend (ReportLanguage) -> File) {
         if (mutableExport.value == ExportState.Running) return
         mutableExport.value = ExportState.Running
         viewModelScope.launch {
-            // The module's own log lines outlive logcat; fetch them first, then append them.
-            val checkText = report.value?.toText().orEmpty()
-            val logs = StatusQuery.query(app, HookStatus.EXTRA_LOGS)
-            val appendix = "\n== " + app.getString(R.string.self_check) + "\n" + checkText + "\n" + ReportExporter.logsText(logs, ReportLanguage(java.util.Locale.forLanguageTag(languageTag.value)))
             mutableExport.value = try {
-                val file = ReportExporter.export(app, packageName, appendix)
+                val file = generate(ReportLanguage(java.util.Locale.forLanguageTag(languageTag.value)))
                 lastReport = file
-                ExportState.Done(file)
-            } catch (e: ReportExporter.Failure) {
-                ExportState.Failed(e.message.orEmpty())
+                ExportState.Done(file, full)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ExportState.Failed(e.message.orEmpty(), full)
             }
         }
     }

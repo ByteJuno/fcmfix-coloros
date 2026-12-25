@@ -14,57 +14,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The options in LSPosed's remote preferences; system_server reads them through ConfigSnapshot. */
-data class ModuleConfig(
-    val allowList: Set<String> = emptySet(),
-    /** FCM apps unticked while auto-allow is on. */
-    val excludeList: Set<String> = emptySet(),
-    val autoAllowFcm: Boolean = false,
-    /** disableAutoCleanNotification */
-    val keepNotifications: Boolean = false,
-    /** includeIceBoxDisableApp */
-    val iceBox: Boolean = false,
-) {
-    /** Same rule as ConfigSnapshot.allows in system_server. */
-    fun allows(packageName: String, includeFcm: Boolean): Boolean =
-        packageName in allowList || (autoAllowFcm && includeFcm && packageName !in excludeList)
-
-    /** Allowed by the auto-allow switch rather than ticked by hand. */
-    fun allowsAutomatically(packageName: String, includeFcm: Boolean): Boolean =
-        packageName !in allowList && allows(packageName, includeFcm)
-
-    /**
-     * With auto-allow on, an FCM app is ticked by leaving the exclude list and unticked by
-     * joining it; other apps use the manual allow list either way.
-     */
-    fun withAllowed(packageName: String, includeFcm: Boolean, allowed: Boolean): ModuleConfig {
-        val automatic = autoAllowFcm && includeFcm
-        return if (allowed) {
-            copy(
-                excludeList = excludeList - packageName,
-                allowList = if (automatic) allowList else allowList + packageName,
-            )
-        } else {
-            copy(
-                allowList = allowList - packageName,
-                excludeList = if (automatic) excludeList + packageName else excludeList,
-            )
-        }
-    }
-}
-
 object ConfigStore {
     private const val PREFERENCES = "config"
 
     /** Binder call; throws when LSPosed cannot provide the preferences. */
     fun load(service: XposedService): ModuleConfig {
-        val pref = service.getRemotePreferences(PREFERENCES)
+        val snapshot = ConfigSnapshot(service.getRemotePreferences(PREFERENCES).all)
         return ModuleConfig(
-            allowList = pref.getStringSet("allowList", null).orEmpty().toSet(),
-            excludeList = pref.getStringSet("excludeList", null).orEmpty().toSet(),
-            autoAllowFcm = pref.getBoolean(ConfigSnapshot.AUTO_ALLOW_FCM, false),
-            keepNotifications = pref.getBoolean("disableAutoCleanNotification", false),
-            iceBox = pref.getBoolean("includeIceBoxDisableApp", false),
+            allowList = snapshot.allowList,
+            excludeList = snapshot.excludeList,
+            autoAllowFcm = snapshot.autoAllowFcm(),
+            keepNotifications = snapshot.options.getValue(ConfigSnapshot.KEEP_NOTIFICATIONS),
+            iceBox = snapshot.options.getValue(ConfigSnapshot.ICE_BOX),
+            adaptiveWifiHeartbeat = snapshot.options.getValue(ConfigSnapshot.ADAPTIVE_WIFI_HEARTBEAT),
         )
     }
 
@@ -78,15 +40,25 @@ object ConfigStore {
             .putStringSet("allowList", HashSet(config.allowList))
             .putStringSet("excludeList", HashSet(config.excludeList))
             .putBoolean(ConfigSnapshot.AUTO_ALLOW_FCM, config.autoAllowFcm)
-            .putBoolean("disableAutoCleanNotification", config.keepNotifications)
-            .putBoolean("includeIceBoxDisableApp", config.iceBox)
+            .putBoolean(ConfigSnapshot.KEEP_NOTIFICATIONS, config.keepNotifications)
+            .putBoolean(ConfigSnapshot.ICE_BOX, config.iceBox)
+            .putBoolean(ConfigSnapshot.ADAPTIVE_WIFI_HEARTBEAT, config.adaptiveWifiHeartbeat)
             // Left behind by the removed no-response notification option.
             .remove("noResponseNotification")
             .commit()
         check(saved) { context.getString(com.kooritea.fcmfix.R.string.config_error) }
+        return sendUpdate(context, rescan = false)
+    }
+
+    /** True means the request was sent. The next self-check reports the scan result. */
+    fun requestRescan(context: Context): Boolean = sendUpdate(context, rescan = true)
+
+    private fun sendUpdate(context: Context, rescan: Boolean): Boolean {
         if (Build.VERSION.SDK_INT < 34) return false
+        val update = Intent(context.packageName + ".update.config")
+        if (rescan) update.setPackage("android").putExtra(ConfigSnapshot.EXTRA_RESCAN, true)
         context.sendBroadcast(
-            Intent(context.packageName + ".update.config"), null,
+            update, null,
             BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle(),
         )
         return true

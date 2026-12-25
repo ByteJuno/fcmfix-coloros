@@ -45,7 +45,7 @@ class ReportLanguageTest {
         val text = report.toText()
         assertFalse("Untranslated text: $text", Regex("[\\p{IsHan}]").containsMatchIn(text))
         assertTrue(text.contains("Notifications off"))
-        assertTrue(text.contains("Push received 1 min ago"))
+        assertTrue(text.contains("GMS delivery attempt 1 min ago"))
         assertTrue(text.contains("not the default network"))
         assertTrue(text.contains("Sampling pauses while the device sleeps"))
         assertTrue(text.contains("Disconnections or push delays between samples cannot be ruled out"))

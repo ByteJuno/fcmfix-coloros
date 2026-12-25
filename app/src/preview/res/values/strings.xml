@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">FCMFix Preview</string>
+    <string name="module_description">Interactive preview of FCMFix with sample data</string>
+    <string name="about_summary">This preview uses sample apps. Changes apply only here.</string>
+    <string name="allow_all_count">Sample apps: %1$d</string>
+    <string name="allow_all_confirm_hint">Sample apps to allow in this preview: %1$d</string>
+    <string name="status_overview">Push status · Sample data</string>
+    <string name="test_hint">Choose a sample app and start the test to simulate a push.</string>
+    <string name="test_empty">Allow a sample app on the Apps tab first.</string>
+    <string name="preview_device">This preview uses sample data. It cannot open system settings or change your push service.</string>
+    <string name="preview_export">This is the end of the preview. No device logs were collected or report files created.</string>
+</resources>

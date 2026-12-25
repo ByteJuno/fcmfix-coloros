@@ -1,11 +1,13 @@
 package com.kooritea.fcmfix.ui.data
 
+import com.kooritea.fcmfix.util.ConfigSnapshot
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,6 +15,28 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class ModuleConfigTest {
+    @Test
+    fun appAndFrameworkCompareBothListsAndEveryOptionRegardlessOfOrdering() {
+        val local = ModuleConfig(
+            allowList = linkedSetOf("b", "a"), excludeList = linkedSetOf("z", "c"),
+            autoAllowFcm = true, keepNotifications = true, adaptiveWifiHeartbeat = true,
+        )
+        val remote = ConfigSnapshot(
+            mapOf(
+                "allowList" to linkedSetOf("a", "b"), "excludeList" to linkedSetOf("c", "z"),
+                "autoAllowFcm" to true, "disableAutoCleanNotification" to true,
+                "adaptiveWifiHeartbeat" to true,
+            ),
+        )
+        assertEquals(remote.digest(), local.digest())
+        assertNotEquals(remote.digest(), local.copy(allowList = setOf("a", "d")).digest())
+        assertNotEquals(remote.digest(), local.copy(excludeList = setOf("z", "d")).digest())
+        assertNotEquals(remote.digest(), local.copy(autoAllowFcm = false).digest())
+        assertNotEquals(remote.digest(), local.copy(keepNotifications = false).digest())
+        assertNotEquals(remote.digest(), local.copy(iceBox = true).digest())
+        assertNotEquals(remote.digest(), local.copy(adaptiveWifiHeartbeat = false).digest())
+    }
+
     @Test
     fun manualListWithoutAutoAllow() {
         val config = ModuleConfig()

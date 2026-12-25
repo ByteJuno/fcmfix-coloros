@@ -11,13 +11,13 @@ import android.net.NetworkRequest;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.system.Os;
 import android.system.OsConstants;
 import android.system.StructTimeval;
 
 import com.kooritea.fcmfix.util.FcmSockets;
 import com.kooritea.fcmfix.util.InetDiag;
-import com.kooritea.fcmfix.util.LogRing;
 import com.kooritea.fcmfix.util.SelfCheck;
 
 import java.io.FileDescriptor;
@@ -45,15 +45,15 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class FcmConnectionMonitor {
     private static final long SAMPLE_INTERVAL_MS = 60_000;
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS", java.util.Locale.ROOT);
     /** A reconnect after a longer unsampled gap (CPU asleep) also says when the old socket was last seen. */
     private static final long QUICK_RECONNECT_MS = 150_000;
-    private static final LogRing EVENTS = new LogRing(300);
-    private static final LogRing PUSHES = new LogRing(150);
     private static final String MTALK_HOST = "mtalk.google.com";
     private static final long MTALK_RESOLVE_INTERVAL_MS = 10 * 60_000;
 
     private static Handler handler;
+    private static final Runnable SOON = FcmConnectionMonitor::sample;
+    private static long lastSample;
     private static int gmsUid = -1;
     private static int sequence;
 
@@ -76,7 +76,6 @@ final class FcmConnectionMonitor {
     private static final Map<Integer, String> networkNames = new ConcurrentHashMap<>();
     private static volatile int defaultNetId = -1;
     private static volatile boolean networkLost;
-    private static volatile long lastPushAt;
 
     private FcmConnectionMonitor() {
     }
@@ -92,7 +91,9 @@ final class FcmConnectionMonitor {
         HandlerThread thread = new HandlerThread("FCMFix-monitor");
         thread.start();
         handler = new Handler(thread.getLooper());
-        startedAt = System.currentTimeMillis();
+        startedAt = SystemClock.elapsedRealtime();
+        PowerManager power = context.getSystemService(PowerManager.class);
+        if (power != null) DeliveryTrace.initialize(!power.isInteractive(), power.isDeviceIdleMode());
 
         IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_SCREEN_ON);
@@ -136,6 +137,7 @@ final class FcmConnectionMonitor {
                     defaultNetId = -1;
                     networkLost = true;
                     event(SelfCheck.EVENT_NETWORK + "断开");
+                    sampleSoon();
                 }
             }, handler);
             // Every network, not only the default: GMS may keep its socket on another one (issue #6).
@@ -182,37 +184,46 @@ final class FcmConnectionMonitor {
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ? "VPN" : transport;
     }
 
-    private static String now() {
-        return LocalDateTime.now().format(TIME);
+    /** Convert a monotonic sample to a display timestamp only at the UI boundary. */
+    private static long wall(long elapsed) {
+        return elapsed == 0 ? 0 : System.currentTimeMillis() - (SystemClock.elapsedRealtime() - elapsed);
     }
 
-    private static String format(long wallTime) {
+    static String format(long wallTime) {
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(wallTime), ZoneId.systemDefault()).format(TIME);
     }
 
-    static void event(String text) {
-        EVENTS.add(now() + " " + text);
+    private static void event(String text) {
+        String kind;
+        switch (SelfCheck.eventKind(text)) {
+            case SCREEN: kind = text.equals(SelfCheck.EVENT_SCREEN_ON) ? "screen_on" : "screen_off"; break;
+            case DOZE: kind = text.equals(SelfCheck.EVENT_DOZE_ENTER) ? "doze_enter" : "doze_exit"; break;
+            case FCM_DOWN: kind = text.startsWith(SelfCheck.EVENT_FCM_STALL) ? "stall" : "down"; break;
+            case FCM_UP: kind = "online"; break;
+            case FCM_RECONNECT: kind = "reconnect"; break;
+            case FCM_INFO: kind = "unobservable"; break;
+            default: kind = "network";
+        }
+        DeliveryTrace.record(kind, null, -1, 0, defaultNetId, text);
         XposedModule.printLog("event: " + text);
     }
 
     /** Not logged: BroadcastFix already logs each delivery. */
-    static void push(String packageName) {
-        lastPushAt = System.currentTimeMillis();
-        PUSHES.add(now() + " " + SelfCheck.EVENT_PUSH + packageName);
+    static void push(String packageName, int user) {
+        DeliveryTrace.record("push", packageName, user, 0, defaultNetId);
     }
 
-    /** Newest last. */
-    static ArrayList<String> events() {
-        return EVENTS.snapshot();
+    static void window(String packageName, int uid, boolean extended) {
+        DeliveryTrace.record(extended ? "extend" : "window", packageName, uid / 100000, 0, defaultNetId);
     }
 
-    static ArrayList<String> pushes() {
-        return PUSHES.snapshot();
+    static void service(String packageName, int uid) {
+        DeliveryTrace.record("service", packageName, uid / 100000, 0, defaultNetId);
     }
 
     private static void sampleSoon() {
         Handler current = handler;
-        if (current != null) current.postDelayed(FcmConnectionMonitor::sample, 3000);
+        if (current != null && !current.hasCallbacks(SOON)) current.postDelayed(SOON, 3000);
     }
 
     private static void sampleAndReschedule() {
@@ -222,7 +233,8 @@ final class FcmConnectionMonitor {
 
     /** Takes a fresh sample; also called from the self-check thread. */
     static synchronized void sample() {
-        if (gmsUid < 0) return;
+        if (gmsUid < 0 || handler == null) return;
+        if (lastSample != 0 && SystemClock.elapsedRealtime() - lastSample < 1500) return;
         List<InetDiag.Socket> sockets;
         try {
             sockets = dumpTcp();
@@ -234,13 +246,17 @@ final class FcmConnectionMonitor {
         FcmSockets.Pick pick = FcmSockets.pick(sockets, gmsUid, connectionKey, mtalkAddresses);
         InetDiag.Socket established = pick.established;
         InetDiag.Socket connecting = pick.connecting;
-        long now = System.currentTimeMillis();
-        if (pick.unknownFallback && now - mtalkResolvedAt > MTALK_RESOLVE_INTERVAL_MS) {
+        long now = SystemClock.elapsedRealtime();
+        if (lastSample > 0 && now - lastSample > QUICK_RECONNECT_MS) {
+            DeliveryTrace.record("gap", null, -1, now - lastSample, defaultNetId);
+        }
+        lastSample = now;
+        if (pick.unknownFallback && (mtalkResolvedAt == 0 || now - mtalkResolvedAt > MTALK_RESOLVE_INTERVAL_MS)) {
             // Never resolve on the caller's thread: the self-check may sample from a system_server looper.
             mtalkResolvedAt = now;
             handler.post(FcmConnectionMonitor::resolveMtalk);
         }
-        boolean recentPush = FcmSockets.hasRecentPush(lastPushAt, lastSeen, now);
+        boolean recentPush = FcmSockets.hasRecentPush(DeliveryTrace.lastPushElapsed(), lastSeen, now);
         boolean unobservable = established == null && connecting == null
                 && !networkLost && (pick.loopback != null || recentPush);
         String key = established == null ? null : established.key();
@@ -251,7 +267,7 @@ final class FcmConnectionMonitor {
             if (connectionKey != null) {
                 reconnects++;
                 String unseen = now - lastSeen > QUICK_RECONNECT_MS
-                        ? "，旧连接最后一次见到于 " + format(lastSeen) : "";
+                        ? "，旧连接最后一次见到于 " + format(wall(lastSeen)) : "";
                 event(SelfCheck.EVENT_FCM_RECONNECT + " " + address + "（旧连接持续 "
                         + SelfCheck.duration(lastSeen - since) + unseen + "）");
             } else if (lastSeen > 0) {
@@ -274,7 +290,7 @@ final class FcmConnectionMonitor {
             lastSeen = 0;
         } else if (key == null && connectionKey != null) {
             outages++;
-            event(SelfCheck.EVENT_FCM_DOWN + "（" + format(lastSeen) + " 时还在线，此前已连接 "
+            event(SelfCheck.EVENT_FCM_DOWN + "（" + format(wall(lastSeen)) + " 时还在线，此前已连接 "
                     + SelfCheck.duration(lastSeen - since) + "）");
         }
         if (key != null && newStall != null && stall == null) {
@@ -310,7 +326,7 @@ final class FcmConnectionMonitor {
         synchronized (FcmConnectionMonitor.class) {
             if (!mtalkAddresses.addAll(addresses)) return;
         }
-        sample();
+        sampleSoon();
     }
 
     static synchronized int state() {
@@ -327,7 +343,7 @@ final class FcmConnectionMonitor {
 
     /** Wall time the current connection was first seen; 0 when not connected. */
     static synchronized long since() {
-        return state == SelfCheck.FCM_CONNECTED ? since : 0;
+        return state == SelfCheck.FCM_CONNECTED ? wall(since) : 0;
     }
 
     static synchronized int reconnects() {
@@ -341,15 +357,15 @@ final class FcmConnectionMonitor {
     /** Includes the outage still going on, if any. */
     static synchronized long longestOutage() {
         return (state == SelfCheck.FCM_NONE || state == SelfCheck.FCM_CONNECTING) && lastSeen > 0
-                ? Math.max(longestOutage, System.currentTimeMillis() - lastSeen) : longestOutage;
+                ? Math.max(longestOutage, SystemClock.elapsedRealtime() - lastSeen) : longestOutage;
     }
 
     static synchronized long lastSeen() {
-        return lastSeen;
+        return wall(lastSeen);
     }
 
     static synchronized long startedAt() {
-        return startedAt;
+        return wall(startedAt);
     }
 
     private static List<InetDiag.Socket> dumpTcp() throws Exception {

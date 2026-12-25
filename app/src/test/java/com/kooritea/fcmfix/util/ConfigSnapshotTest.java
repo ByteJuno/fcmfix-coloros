@@ -5,12 +5,23 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ConfigSnapshotTest {
+    @Test public void digestRespectsBoundariesAndIgnoresLegacyPreferences() {
+        ConfigSnapshot config = new ConfigSnapshot(Map.of("allowList", Set.of("ab", "c")));
+        ConfigSnapshot equivalent = new ConfigSnapshot(Map.of("allowList", Set.of("c", "ab"),
+                "init", true, "noResponseNotification", true, "includeIceBoxDisableApp", false));
+        assertEquals(config.digest(), equivalent.digest());
+        assertNotEquals(config.digest(), new ConfigSnapshot(Map.of("allowList", Set.of("a", "bc"))).digest());
+        assertNotEquals(config.digest(), new ConfigSnapshot(Map.of("allowList", Set.of("ab"),
+                "excludeList", Set.of("c"))).digest());
+    }
+
     @Test public void missingOptionsUseSafeDefaults() {
         ConfigSnapshot snapshot = new ConfigSnapshot(Collections.emptyMap());
         assertTrue(snapshot.allowList.isEmpty());
         assertFalse(snapshot.options.get("disableAutoCleanNotification"));
         assertFalse(snapshot.options.get("includeIceBoxDisableApp"));
         assertFalse(snapshot.autoAllowFcm());
+        assertFalse(snapshot.adaptiveWifiHeartbeat());
         assertTrue(snapshot.excludeList.isEmpty());
     }
     @Test public void autoAllowCoversFcmAppsExceptExcluded() {
@@ -45,5 +56,10 @@ public class ConfigSnapshotTest {
                 () -> new ConfigSnapshot(Collections.singletonMap("includeIceBoxDisableApp", "true")));
         assertThrows(IllegalArgumentException.class,
                 () -> new ConfigSnapshot(Collections.singletonMap("excludeList", "not a set")));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ConfigSnapshot(Collections.singletonMap("adaptiveWifiHeartbeat", "true")));
+        assertNotEquals(
+                new ConfigSnapshot(Collections.singletonMap("adaptiveWifiHeartbeat", false)).digest(),
+                new ConfigSnapshot(Collections.singletonMap("adaptiveWifiHeartbeat", true)).digest());
     }
 }

@@ -1,8 +1,8 @@
 package com.kooritea.fcmfix.ui.screenshots
 
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import io.github.suqi8.coui.kmp.basic.Surface
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
@@ -48,7 +48,7 @@ class ScreenshotTest {
         }
         val id = "$prefix$name${if (dark) "_dark" else ""}"
         compose.runOnIdle {
-            scene.value = id to { Samples.Provide { FcmFixTheme(darkTheme = dark, dynamicColor = false, content = content) } }
+            scene.value = id to { Samples.Provide { FcmFixTheme(darkTheme = dark, content = content) } }
         }
         // Compose's test clock knows about infinite animations such as the loading spinner.
         compose.waitForIdle()
@@ -62,6 +62,10 @@ class ScreenshotTest {
         capture("4_app_detail", dark) { Detail(Samples.problems(), "com.discord") }
         capture("5_timeline", dark) { FcmFixScreen(Samples.healthy(), AppActions.None, startTab = Tab.TIMELINE) }
         capture("6_settings", dark) { FcmFixScreen(Samples.healthy(), AppActions.None, startInSettings = true) }
+        val diagnosticActions = object : AppActions by AppActions.None {
+            override val history = com.kooritea.fcmfix.ui.data.HistoryStore(RuntimeEnvironment.getApplication())
+        }
+        capture("13_diagnostics", dark) { FcmFixScreen(Samples.healthy(), diagnosticActions, startTab = Tab.DIAGNOSTICS) }
     }
 
     @Test
@@ -102,7 +106,7 @@ class ScreenshotTest {
 
     @Composable
     private fun Detail(state: AppUiState, packageName: String) {
-        Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Surface(Modifier.fillMaxWidth(), color = COUITheme.colorScheme.backgroundWithCard) {
             AppDetailContent(
                 appItems(state).first { it.app.packageName == packageName },
                 editable = true, onToggle = {}, onOpenSettings = {}, onExport = {}, exportable = true,

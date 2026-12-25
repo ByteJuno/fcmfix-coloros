@@ -2,33 +2,17 @@ package com.kooritea.fcmfix.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,10 +21,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kooritea.fcmfix.R
 import com.kooritea.fcmfix.ui.model.Page
@@ -48,6 +35,18 @@ import com.kooritea.fcmfix.ui.model.Row
 import com.kooritea.fcmfix.ui.model.RowKind
 import com.kooritea.fcmfix.ui.theme.eventColor
 import com.kooritea.fcmfix.util.SelfCheck.EventKind
+import io.github.suqi8.coui.kmp.basic.ButtonDefaults
+import io.github.suqi8.coui.kmp.basic.Chip
+import io.github.suqi8.coui.kmp.basic.ChipDefaults
+import io.github.suqi8.coui.kmp.basic.Icon
+import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.InfiniteProgressIndicator
+import io.github.suqi8.coui.kmp.basic.PullToRefresh
+import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.basic.TextButton
+import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.overScrollVertical
+import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
 
 enum class EventFilter(val labelRes: Int, val kinds: Set<EventKind>) {
     FCM(R.string.event_fcm, setOf(EventKind.FCM_UP, EventKind.FCM_RECONNECT, EventKind.FCM_DOWN, EventKind.FCM_INFO)),
@@ -89,39 +88,61 @@ fun timeline(rows: List<Row>): Timeline {
     return Timeline(intro, days, notes)
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TimelineTab(state: AppUiState, actions: AppActions, nav: Navigation, modifier: Modifier = Modifier) {
+fun TimelineTab(
+    state: AppUiState,
+    actions: AppActions,
+    nav: Navigation,
+    modifier: Modifier = Modifier,
+    bottomBarPadding: Dp = 0.dp,
+) {
     var hidden by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val rows = state.report?.rows(Page.EVENTS).orEmpty()
     val timeline = remember(rows) { timeline(rows) }
     TabScaffold(
-        title = { Text(stringResource(R.string.tab_timeline)) },
+        title = stringResource(R.string.tab_timeline),
         modifier = modifier,
-        scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(),
+        largeTitle = true,
         actions = {
             IconButton(onClick = actions::refreshStatus) { Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.refresh)) }
             IconButton(onClick = nav.openSettings) { Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.settings)) }
         },
-    ) { padding ->
-        PullToRefreshBox(
+    ) { padding, scrollBehavior ->
+        PullToRefresh(
             isRefreshing = state.refreshing && !state.loading,
+            refreshTexts = emptyList(),
+            topAppBarScrollBehavior = scrollBehavior,
             onRefresh = actions::refreshStatus,
-            modifier = Modifier.padding(padding).fillMaxSize(),
+            modifier = Modifier.padding(top = padding.calculateTopPadding()).fillMaxSize(),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(
+                Modifier.fillMaxSize()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .overScrollVertical()
+                    .scrollEndHaptic(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomBarPadding + 24.dp),
+            ) {
                 item {
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    val chipColors = ChipDefaults.chipColors(
+                        containerColor = COUITheme.colorScheme.cardBackground,
+                        selectedContainerColor = COUITheme.colorScheme.containerThemeHalftone,
+                        contentColor = COUITheme.colorScheme.labelSecondary,
+                        selectedContentColor = COUITheme.colorScheme.primaryText,
+                    )
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         for (filter in EventFilter.entries) {
                             val shown = filter.name !in hidden
-                            FilterChip(
+                            Chip(
                                 selected = shown,
                                 onClick = { hidden = if (shown) hidden + filter.name else hidden - filter.name },
-                                label = { Text(stringResource(filter.labelRes)) },
+                                label = stringResource(filter.labelRes),
+                                colors = chipColors,
+                                insideMargin = PaddingValues(horizontal = 12.dp),
                             )
                         }
                     }
@@ -129,30 +150,36 @@ fun TimelineTab(state: AppUiState, actions: AppActions, nav: Navigation, modifie
                 when {
                     state.loading -> item {
                         Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
+                            InfiniteProgressIndicator()
                         }
                     }
                     rows.isEmpty() -> item {
                         NoteText(stringResource(R.string.timeline_unavailable))
                     }
                     else -> {
-                        timeline.intro.forEach { item { NoteText(it) } }
                         val kinds = EventFilter.entries.filter { it.name in hidden }.flatMap { it.kinds }.toSet()
                         if (timeline.days.isNotEmpty() && timeline.days.all { day -> day.events.all { it.eventKind in kinds } }) {
                             item {
                                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(stringResource(R.string.timeline_empty_filter), style = MaterialTheme.typography.bodyLarge)
-                                    TextButton(onClick = { hidden = emptySet() }) { Text(stringResource(R.string.filter_reset)) }
+                                    Text(stringResource(R.string.timeline_empty_filter), style = COUITheme.textStyles.bodyXL)
+                                    TextButton(
+                                        text = stringResource(R.string.filter_reset),
+                                        onClick = { hidden = emptySet() },
+                                        colors = ButtonDefaults.textButtonColorsBorderless(),
+                                    )
                                 }
                             }
                         }
                         for (day in timeline.days) {
                             val events = day.events.filter { it.eventKind !in kinds }
                             if (events.isEmpty()) continue
-                            stickyHeader { DayHeader(day.label) }
+                            stickyHeader {
+                                SectionHeader(day.label, Modifier.background(COUITheme.colorScheme.backgroundWithCard))
+                            }
                             itemsIndexed(events) { index, row -> EventItem(row, index, events.size) }
                         }
                         timeline.notes.forEach { item { NoteText(it) } }
+                        timeline.intro.forEach { item { NoteText(it) } }
                     }
                 }
             }
@@ -161,39 +188,29 @@ fun TimelineTab(state: AppUiState, actions: AppActions, nav: Navigation, modifie
 }
 
 @Composable
-private fun DayHeader(label: String) {
-    Text(
-        label,
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(start = 28.dp, end = 28.dp, top = 16.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-    )
-}
-
-@Composable
 private fun EventItem(row: Row, index: Int, count: Int) {
     val color = eventColor(row.eventKind)
-    val textColor = when (row.eventKind) {
-        EventKind.FCM_UP, EventKind.FCM_RECONNECT, EventKind.FCM_DOWN -> color
-        EventKind.PUSH -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val divider = COUITheme.colorScheme.divider
     Row(
-        Modifier.groupItem(index, count, MaterialTheme.colorScheme.surfaceBright)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.Top,
+        Modifier.fillMaxWidth().groupItem(index, count, COUITheme.colorScheme.cardBackground)
+            .drawBehind {
+                val dot = Offset(22.dp.toPx(), center.y)
+                val gap = 8.dp.toPx()
+                if (index > 0) drawLine(divider, Offset(dot.x, 0f), dot.copy(y = dot.y - gap), 1.dp.toPx())
+                if (index < count - 1) drawLine(divider, dot.copy(y = dot.y + gap), Offset(dot.x, size.height), 1.dp.toPx())
+                drawCircle(color.copy(alpha = 0.14f), 8.dp.toPx(), dot)
+                drawCircle(color, 4.dp.toPx(), dot)
+            }
+            .padding(start = 42.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Text(row.detail, Modifier.weight(1f), style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelPrimary)
         Text(
             row.title,
-            Modifier.widthIn(min = 64.dp),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = COUITheme.textStyles.bodyXS.tabular().copy(fontFamily = FontFamily.Monospace),
+            color = COUITheme.colorScheme.labelSecondary,
             softWrap = false,
         )
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(12.dp))
-        Text(row.detail, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = textColor)
     }
 }

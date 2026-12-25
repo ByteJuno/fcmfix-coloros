@@ -4,6 +4,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PushRecordsTest {
+    @Test public void snapshotSurvivesFurtherPushesAndEvictionWithoutReorderingLiveRecords() {
+        PushRecords records = new PushRecords(2);
+        records.record("a", 1);
+        records.record("a", 999, 2);
+        PushRecords copy = records.snapshot();
+        assertArrayEquals(new long[]{1, 1}, copy.get("a"));
+        records.record("b", 3);
+        records.record("a", 999, 4);
+        assertNull(records.get("a"));
+        assertArrayEquals(new long[]{1, 1}, copy.get("a"));
+        assertArrayEquals(new long[]{2, 1}, copy.get("a", 999));
+        assertArrayEquals(new long[]{4, 2}, records.get("a", 999));
+        assertNull(copy.get("b"));
+    }
+
     @Test public void countsAndKeepsLatestTime() {
         PushRecords records = new PushRecords(4);
         assertNull(records.get("chat"));

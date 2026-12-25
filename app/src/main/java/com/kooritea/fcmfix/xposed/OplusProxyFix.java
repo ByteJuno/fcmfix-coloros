@@ -15,7 +15,6 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static com.kooritea.fcmfix.util.HookResults.findEnumConstant;
 import static com.kooritea.fcmfix.xposed.OplusHooks.*;
@@ -49,8 +48,6 @@ public class OplusProxyFix extends XposedModule {
      */
     private static final com.kooritea.fcmfix.util.FcmDeliveryWindow sFcmDeliveryWindows =
             new com.kooritea.fcmfix.util.FcmDeliveryWindow();
-    private static final ConcurrentHashMap<Integer, String> sFcmDeliveryPackages =
-            new ConcurrentHashMap<>();
 
     private static final String[] PROXY_BROADCAST_CLASSES = new String[]{
             "com.android.server.am.OplusProxyBroadcast",
@@ -314,8 +311,8 @@ public class OplusProxyFix extends XposedModule {
     public static void beginFcmDeliveryWindowForUid(String target, int uid) {
         if (target == null || uid < 0) return;
 
-        sFcmDeliveryWindows.begin(uid, SystemClock.elapsedRealtime());
-        sFcmDeliveryPackages.put(uid, target);
+        sFcmDeliveryWindows.begin(uid, target, SystemClock.elapsedRealtime());
+        FcmConnectionMonitor.window(target, uid, false);
         printLog("Oplus FCM delivery window: pkg=" + target + ", uid=" + uid
                 + ", duration=" + FCM_DELIVERY_WINDOW_MS + "ms", true);
     }
@@ -323,6 +320,7 @@ public class OplusProxyFix extends XposedModule {
     static void extendFcmDeliveryWindowIfActive(String target, int uid) {
         if (uid < 0) return;
         if (sFcmDeliveryWindows.extendIfActive(uid, SystemClock.elapsedRealtime())) {
+            FcmConnectionMonitor.window(target, uid, true);
             printLog("Oplus FCM delivery window extended: pkg="
                     + (target != null ? target : getFcmDeliveryPackage(uid))
                     + ", uid=" + uid, true);
@@ -330,14 +328,20 @@ public class OplusProxyFix extends XposedModule {
     }
 
     static boolean isInFcmDeliveryWindow(int uid) {
-        if (sFcmDeliveryWindows.contains(uid, SystemClock.elapsedRealtime())) return true;
-        sFcmDeliveryPackages.remove(uid);
-        return false;
+        return sFcmDeliveryWindows.contains(uid, SystemClock.elapsedRealtime());
+    }
+
+    static boolean isInFcmDeliveryWindow(int uid, String target) {
+        return sFcmDeliveryWindows.contains(uid, target, SystemClock.elapsedRealtime());
+    }
+
+    static void clearFcmDeliveryWindow(String packageName) {
+        sFcmDeliveryWindows.removePackage(packageName);
     }
 
     static String getFcmDeliveryPackage(int uid) {
-        String packageName = sFcmDeliveryPackages.get(uid);
-        return packageName == null ? "uid:" + uid : packageName;
+        String packageName = sFcmDeliveryWindows.packageName(uid, SystemClock.elapsedRealtime());
+        return packageName == null || packageName.isEmpty() ? "uid:" + uid : packageName;
     }
 
     /** Prevent ColorOS background-network control from closing the target socket mid-push. */

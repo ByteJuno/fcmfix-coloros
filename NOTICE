@@ -7,6 +7,7 @@ Copyright (c) 2026 ByteJuno
 第三方组件：
 
 - AndroidX、Jetpack Compose：Apache-2.0
+- COUI for Compose（https://github.com/suqi8/coui）：Apache-2.0
 - libxposed：Apache-2.0
 - Material Symbols 图标：Apache-2.0
 - Gradle Wrapper：Apache-2.0

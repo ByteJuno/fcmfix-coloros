@@ -3,7 +3,7 @@ package com.kooritea.fcmfix.util;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/** Last trusted FCM push per package since boot, for the in-app self-check. Bounded LRU. */
+/** Last trusted broadcast per package and target user. Bounded LRU. */
 public final class PushRecords {
     private final int capacity;
     private final LinkedHashMap<String, long[]> records;
@@ -18,19 +18,32 @@ public final class PushRecords {
         };
     }
 
-    public synchronized void record(String packageName, long wallTime) {
+    public void record(String packageName, long wallTime) {
+        record(packageName, 0, wallTime);
+    }
+
+    public synchronized void record(String packageName, int user, long wallTime) {
         if (packageName == null) return;
-        long[] record = records.get(packageName);
-        if (record == null) records.put(packageName, new long[]{wallTime, 1});
-        else {
-            record[0] = wallTime;
-            record[1]++;
-        }
+        String key = user + ":" + packageName;
+        long[] record = records.get(key);
+        // Replace each pair as a unit so a self-check can safely share it after releasing the lock.
+        records.put(key, new long[]{wallTime, record == null ? 1 : record[1] + 1});
+    }
+
+    /** A bounded, independent view. Reading the copy cannot reorder the live LRU. */
+    public synchronized PushRecords snapshot() {
+        PushRecords copy = new PushRecords(capacity);
+        copy.records.putAll(records);
+        return copy;
     }
 
     /** {last push wall time, push count}, or null when no push was seen since boot. */
-    public synchronized long[] get(String packageName) {
-        long[] record = records.get(packageName);
+    public long[] get(String packageName) {
+        return get(packageName, 0);
+    }
+
+    public synchronized long[] get(String packageName, int user) {
+        long[] record = records.get(user + ":" + packageName);
         return record == null ? null : record.clone();
     }
 }

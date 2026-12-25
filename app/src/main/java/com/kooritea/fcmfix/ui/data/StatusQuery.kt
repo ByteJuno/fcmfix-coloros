@@ -25,9 +25,11 @@ object StatusQuery {
      */
     suspend fun query(context: Context, extra: String = SelfCheck.EXTRA_CHECK): Bundle {
         if (Build.VERSION.SDK_INT < 34) return Bundle()
-        return withTimeoutOrNull(TIMEOUT_MS) {
+        val live = extra == SelfCheck.EXTRA_TRACE
+        return withTimeoutOrNull(if (live) 3000L else TIMEOUT_MS) {
             suspendCancellableCoroutine { continuation ->
                 val query = Intent(context.packageName + HookStatus.QUERY_ACTION_SUFFIX).putExtra(extra, true)
+                if (live) query.setPackage("android")
                 val options = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle()
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(context: Context, intent: Intent) {

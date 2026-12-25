@@ -9,6 +9,16 @@ import java.util.List;
  */
 public final class SelfCheck {
     public static final String EXTRA_CHECK = "selfCheck";
+    public static final String EXTRA_TRACE = "deliveryTrace";
+    public static final String KEY_TRACE = "check.trace";
+    public static final String KEY_TRACE_PACKED = "check.trace.gz";
+    public static final String KEY_MONITOR_ID = "check.monitorId";
+    public static final String KEY_SAMPLED_AT = "check.sampledAt";
+    public static final String KEY_ELAPSED = "check.elapsed";
+    public static final String KEY_IDLE = "check.idle";
+    public static final String KEY_TRUNCATED = "check.truncated";
+    public static final String APP_PROFILES = "profiles";
+    public static final String APP_UID = "uid";
     /** Authenticated broadcast from the module app asking system_server to send GCM_RECONNECT. */
     public static final String ACTION_RECONNECT_SUFFIX = ".reconnect.fcm";
 
@@ -86,7 +96,7 @@ public final class SelfCheck {
         /** What to do about it; null when nothing is needed. */
         public final String hint;
 
-        Verdict(Level level, String text, String hint) {
+        public Verdict(Level level, String text, String hint) {
             this.level = level;
             this.text = text;
             this.hint = hint;
@@ -182,10 +192,29 @@ public final class SelfCheck {
         int i = a.size() - 1;
         int j = b.size() - 1;
         while (i >= 0 || j >= 0) {
-            if (j < 0 || (i >= 0 && a.get(i).compareTo(b.get(j)) > 0)) timeline.lines.add(a.get(i--));
-            else timeline.lines.add(b.get(j--));
+            String line = j < 0 || (i >= 0 && newer(a.get(i), b.get(j))) ? a.get(i--) : b.get(j--);
+            timeline.lines.add(displayLine(line));
         }
         return timeline;
+    }
+
+    // New wire lines have a shared sequence prefix. Older modules only provide month/day.
+    private static boolean newer(String a, String b) {
+        int ia = a.indexOf('|'), ib = b.indexOf('|');
+        if (ia > 0 && ib > 0) {
+            try {
+                return Long.parseLong(a.substring(0, ia)) > Long.parseLong(b.substring(0, ib));
+            } catch (NumberFormatException ignored) { }
+        }
+        if (a.length() < 14 || b.length() < 14) return a.compareTo(b) > 0;
+        if (a.startsWith("01-") && b.startsWith("12-")) return true;
+        if (a.startsWith("12-") && b.startsWith("01-")) return false;
+        return a.substring(0, 14).compareTo(b.substring(0, 14)) > 0;
+    }
+
+    private static String displayLine(String line) {
+        int split = line.indexOf('|');
+        return split > 0 && line.indexOf(' ') > split ? line.substring(split + 1) : line;
     }
 
     private static List<String> withoutNotes(List<String> lines, String what, List<String> notes) {

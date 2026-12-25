@@ -14,8 +14,7 @@
 - Firebase 应用自拉起服务只在自己的有效窗口内放行，不能用自发 RECEIVE 建立窗口。
   ColorOS 的 `com.google.android.gms.gcm.ACTION_TASK_READY` 仅在已核验 GMS 的 `bsgcm`
   bind 分支接受，不全局认作 FCM 广播。
-- 单 UID 20 秒投递窗口，单调时钟、最大到期时间语义；到期查询与续期串行化，避免删除新窗口。
-  不永久放开应用，也不全局关闭 Hans。UID 解析限进程所属用户，不跨用户套用窗口。
+- 单 UID 初始 20 秒投递窗口，自身消息服务可续期，单次投递上限 45 秒。通过单调时钟串行处理到期和续期。广播按目标用户解析 UID，服务路径使用已核实的应用 UID。
 - Ice Box 激活使用单工作线程、最多 8 个排队任务，尽力而为：不异步重放系统原方法，
   外部 SDK 挂起不阻塞原广播线程，本条消息可能丢失。
 - 每组 Hook 经 `OplusHooks.runHook` 安装并登记结果，模块界面通过有序广播 `.query.status` 查询（与配置刷新相同的发送方身份校验）。
@@ -37,16 +36,22 @@
 
 ## 构建与验证
 
-本地使用 JDK 21、Android SDK 36：
+本地使用 JDK 21、Android SDK 37.0，最低运行版本为 Android 10（API 29）。
 
 ```text
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
 ```
 
+本地运行 `./gradlew :app:assemblePreview :app:lintPreview` 可生成 `app/build/outputs/apk/preview/app-preview.apk`。
+“FCMFix 预览”使用独立包名 `io.github.artifical0.fcmfix.coloros.preview` 和本地测试签名，可与原版共存。
+启动后从状态页进入，应用列表、时间线、诊断和历史记录都使用示例数据。开关和放行操作只在预览中生效。
+预览版不连接 LSPosed，不扫描已安装的应用，不采集真实推送和日志，也不生成或分享真实诊断报告。
+验证模块配置、推送投递和报告导出时，请使用模块构建（Debug 或 Release）。
+
 不要删除失败的测试或关闭 lint 来规避问题，也不新增 lint baseline。
 
 Hook 部分（`XposedMain`、`xposed`、`util`、`libxposed`）用 Java，运行在 system_server 和电池进程中；
-应用界面用 Kotlin + Jetpack Compose（Material 3），在 `ui` 包中。Release 用 R8 压缩，`proguard-rules.pro`
+应用界面在 `ui` 包中，用 Kotlin 和 Jetpack Compose 编写，所有页面统一使用 COUI 主题、导航、弹窗与分组控件，不引入 Material 3 控件。Release 用 R8 压缩，`proguard-rules.pro`
 保留 Hook 部分的全部类和成员，不改名、不删除，只压缩界面和依赖库。
 
 界面测试分两种：

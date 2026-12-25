@@ -1,0 +1,27 @@
+<resources>
+    <string name="test_title">单应用推送测试</string>
+    <string name="test_hint">选择应用或分身，开始测试后从另一台设备发送一条消息。</string>
+    <string name="test_empty">请先放行应用并刷新。刚更新过模块时请先重启手机。</string>
+    <string name="test_choose">选择应用或分身</string>
+    <string name="test_muted">此空间的应用通知已关闭。</string>
+    <string name="test_stop">结束测试</string>
+    <string name="test_again">重新测试</string>
+    <string name="test_start">开始测试</string>
+    <string name="test_result">测试结果</string>
+    <string name="test_live">正在观测，最长 5 分钟</string>
+    <string name="test_broadcast">GMS 广播匹配放行配置</string>
+    <string name="test_window">已建立投递保护窗口</string>
+    <string name="test_service">应用请求启动或绑定消息服务</string>
+    <string name="test_extensions">观察到保护窗口续期 %1$d 次</string>
+    <string name="test_unseen">未观察到</string>
+    <string name="test_wait">等待中</string>
+    <string name="test_partial">部分事件缺失，请用一条消息重新测试。</string>
+    <string name="test_multiple">检测到第二条广播，已结束本次测试并保留首条记录。</string>
+    <string name="test_no_push">未观察到匹配的广播，请检查应用空间、放行配置与 FCM Diagnostics。</string>
+    <string name="test_no_window">检测到广播，请检查系统框架 Hook 和目标空间。</string>
+    <string name="test_limits">按应用记录各阶段请求。请自行确认通知是否出现。填入两个时间可计算延迟，格式为 HH:mm:ss。</string>
+    <string name="test_sent">发送时间</string>
+    <string name="test_shown">通知出现时间</string>
+    <string name="test_time_hint">请用 HH:mm:ss 输入同一次测试的时间，间隔应在 5 分钟内。</string>
+    <string name="test_latency">手动测得通知延迟 %1$d 秒</string>
+</resources>

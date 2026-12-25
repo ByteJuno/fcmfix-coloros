@@ -1,0 +1,89 @@
+package com.kooritea.fcmfix.ui
+
+import com.kooritea.fcmfix.ui.data.InstalledApp
+import com.kooritea.fcmfix.ui.data.ModuleConfig
+import com.kooritea.fcmfix.ui.model.AppCheck
+import com.kooritea.fcmfix.ui.model.HookGroups
+import com.kooritea.fcmfix.ui.model.StatusSnapshot
+import com.kooritea.fcmfix.util.SelfCheck
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+/** Local data used only in the standalone preview and UI tests. */
+internal class SampleData(val now: Long = System.currentTimeMillis()) {
+    val apps = listOf(
+        InstalledApp("org.telegram.messenger", "Telegram", true),
+        InstalledApp("com.discord", "Discord", true),
+        InstalledApp("com.google.android.gm", "Gmail", true),
+        InstalledApp("com.twitter.android", "X", true),
+        InstalledApp("com.whatsapp", "WhatsApp", true),
+        InstalledApp("com.github.android", "GitHub", true),
+        InstalledApp("com.android.chrome", "Chrome", true),
+        InstalledApp("com.tencent.mm", "微信", false),
+        InstalledApp("com.coloros.calculator", "计算器", false),
+        InstalledApp("com.oplus.notes", "便签", false),
+    )
+
+    private val allowed = setOf("org.telegram.messenger", "com.discord", "com.google.android.gm", "com.twitter.android")
+    val config = ModuleConfig(allowList = allowed)
+
+    private val hooks = mapOf(
+        "android" to HookGroups(
+            listOf(
+                "BroadcastFix", "AutoStartFix", "KeepNotification", "OplusProxyFix", "OplusStartupFix#broadcast",
+                "OplusStartupFix#service", "OplusGoogleServiceFix#network", "OplusGoogleServiceFix#alarm",
+                "OplusDeviceIdleFix", "OsenseResManager", "HansJobExemption", "FcmConnectionMonitor", "SelfCheckCollector",
+                "NetworkPolicy",
+            ),
+            emptyList(), emptyList(),
+        ),
+        "com.oplus.battery" to HookGroups(
+            listOf("GoogleRestrictionController", "RestrictBroadcast", "IgnoreGmsUserSet", "DeepSleepWhitelist"),
+            emptyList(), emptyList(),
+        ),
+    )
+
+    private fun line(minutesAgo: Long, text: String) =
+        SimpleDateFormat("MM-dd HH:mm:ss", Locale.ROOT).format(now - minutesAgo * MINUTE) + " " + text
+
+    fun check(lastPushMinutes: Long?, notify: Int = 1, blocked: Int = 0, bucket: Int = 10, auto: Boolean = false, running: Boolean = false, count: Long = 0): AppCheck {
+        val last = lastPushMinutes?.let { now - it * MINUTE } ?: 0L
+        return AppCheck(auto, notify, blocked, bucket, running, !running, last, count,
+            profiles = listOf(com.kooritea.fcmfix.ui.model.ProfileCheck(0, notify, blocked, last, count)))
+    }
+
+    val healthySnapshot = StatusSnapshot(
+        answered = true, hooks = hooks, configLoaded = true, manualCount = allowed.size,
+        gmsPolicy = 0, gmsBucket = 10, gmsDoze = 1,
+        settings = listOf("google_restric_info=1", "sleep_standby_optimize=0"),
+        ignoreGmsUserSet = true,
+        fcmState = SelfCheck.FCM_CONNECTED, fcmRemote = "142.250.157.188:5228（Wi‑Fi）",
+        fcmSince = now - 192 * MINUTE, fcmReconnects = 1, fcmMonitorStart = now - 600 * MINUTE,
+        apps = allowed.toList(),
+        appChecks = mapOf(
+            "org.telegram.messenger" to check(3, running = true, count = 12),
+            "com.discord" to check(47, count = 3),
+            "com.google.android.gm" to check(130, count = 5),
+            "com.twitter.android" to check(null),
+        ),
+        events = listOf(
+            line(600, "FCM 已连接 142.250.157.188:5228（Wi‑Fi）"),
+            line(320, "熄屏"),
+            line(300, "进入深度 Doze"),
+            line(240, "退出深度 Doze"),
+            line(200, "网络：移动数据"),
+            line(195, "FCM 重连 142.250.157.188:5228（移动数据）（旧连接持续 6 小时 45 分钟）"),
+            line(192, "网络：Wi‑Fi"),
+            line(60, "亮屏"),
+        ),
+        pushEvents = listOf(
+            line(130, SelfCheck.EVENT_PUSH + "com.google.android.gm"),
+            line(47, SelfCheck.EVENT_PUSH + "com.discord"),
+            line(3, SelfCheck.EVENT_PUSH + "org.telegram.messenger"),
+        ),
+    )
+
+    private companion object {
+        const val MINUTE = 60_000L
+    }
+}

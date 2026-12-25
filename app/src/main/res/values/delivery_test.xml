@@ -1,0 +1,27 @@
+<resources>
+    <string name="test_title">Test an app</string>
+    <string name="test_hint">Choose an app or clone. Start the test, then send one message from another device.</string>
+    <string name="test_empty">Allow an app and refresh. After a module update, restart your phone first.</string>
+    <string name="test_choose">Choose an app or clone</string>
+    <string name="test_muted">Notifications are off in this profile.</string>
+    <string name="test_stop">End test</string>
+    <string name="test_again">Test again</string>
+    <string name="test_start">Start test</string>
+    <string name="test_result">Test results</string>
+    <string name="test_live">Observing for up to 5 minutes</string>
+    <string name="test_broadcast">Allowed GMS broadcast</string>
+    <string name="test_window">Protection window opened</string>
+    <string name="test_service">App requested a message service</string>
+    <string name="test_extensions">Window renewals observed: %1$d</string>
+    <string name="test_unseen">Unobserved</string>
+    <string name="test_wait">Waiting</string>
+    <string name="test_partial">Some events were unavailable. Repeat with a single message.</string>
+    <string name="test_multiple">Another broadcast arrived. Only the first attempt is shown.</string>
+    <string name="test_no_push">Check the selected profile, allowlist and FCM Diagnostics.</string>
+    <string name="test_no_window">The broadcast was observed. Check the framework hooks and target profile.</string>
+    <string name="test_limits">Stages show requests for this app. Confirm the notification yourself. Enter both times in HH:mm:ss to measure delay.</string>
+    <string name="test_sent">Sent</string>
+    <string name="test_shown">Displayed</string>
+    <string name="test_time_hint">Enter HH:mm:ss for the same five-minute test.</string>
+    <string name="test_latency">Manual notification delay: %1$d s</string>
+</resources>

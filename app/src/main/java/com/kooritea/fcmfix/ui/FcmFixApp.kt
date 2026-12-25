@@ -11,92 +11,107 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
-import com.kooritea.fcmfix.ui.model.ReportLanguage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
+import io.github.suqi8.coui.kmp.anim.COUIEaseEasing
+import io.github.suqi8.coui.kmp.anim.COUIMoveEaseEasing
+import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarScrim
+import io.github.suqi8.coui.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.basic.ScrollBehavior
+import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
+import io.github.suqi8.coui.kmp.basic.SnackbarHost
+import io.github.suqi8.coui.kmp.basic.SnackbarHostState
+import io.github.suqi8.coui.kmp.basic.TopAppBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBar
+import io.github.suqi8.coui.kmp.layout.DialogButtonBarAction
+import io.github.suqi8.coui.kmp.layout.ListDialogItem
+import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.window.WindowDialog
+import io.github.suqi8.coui.kmp.window.WindowListDialog
+import io.github.suqi8.coui.kmp.window.WindowLoadingDialog
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kooritea.fcmfix.R
 import com.kooritea.fcmfix.ui.data.InstalledApp
+import com.kooritea.fcmfix.ui.data.HistoryStore
+import com.kooritea.fcmfix.ui.model.HookComparison
+import com.kooritea.fcmfix.ui.model.StatusSnapshot
 import com.kooritea.fcmfix.ui.data.ModuleConfig
-import com.kooritea.fcmfix.ui.data.ModuleConnection
 import com.kooritea.fcmfix.ui.model.RowAction
 import com.kooritea.fcmfix.ui.model.StatusReport
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
-enum class Tab { STATUS, APPS, TIMELINE }
+enum class Tab { STATUS, APPS, TIMELINE, DIAGNOSTICS }
 
 /** Everything the screens show: from MainViewModel, or built by hand in screenshot tests. */
 data class AppUiState(
-    val connection: ModuleConnection.State,
     val config: ModuleConfig?,
     val apps: List<InstalledApp>?,
     val report: StatusReport?,
     val refreshing: Boolean = false,
     val scanning: Boolean = false,
     val versionName: String = "",
+    val comparison: HookComparison? = null,
+    val cooldown: Int = 0,
+    val connecting: Boolean = false,
+    val canExport: Boolean = false,
 ) {
     /** Nothing to show until LSPosed answered (or never will) and the first query returned. */
-    val loading: Boolean get() = report == null || connection == ModuleConnection.State.Connecting
+    val loading: Boolean get() = report == null || connecting
 }
 
 /** What the screens can change; MainViewModel implements it. */
 interface AppActions {
+    val history: HistoryStore? get() = null
+    fun interceptDeviceAction(): Boolean = false
+    fun rescan() = Unit
+    fun exportCompatibility() = Unit
+    suspend fun recentTrace(): StatusSnapshot = StatusSnapshot()
     fun refreshStatus()
     fun scanApps()
     fun setAllowed(target: InstalledApp, allowed: Boolean)
     fun setAutoAllow(enabled: Boolean)
     fun setKeepNotifications(enabled: Boolean)
     fun setIceBox(enabled: Boolean)
+    fun setAdaptiveWifiHeartbeat(enabled: Boolean)
     fun allowAllFcm()
     fun requestScope(scopes: List<String>)
     fun reconnectFcm()
@@ -112,6 +127,7 @@ interface AppActions {
         override fun setAutoAllow(enabled: Boolean) = Unit
         override fun setKeepNotifications(enabled: Boolean) = Unit
         override fun setIceBox(enabled: Boolean) = Unit
+        override fun setAdaptiveWifiHeartbeat(enabled: Boolean) = Unit
         override fun allowAllFcm() = Unit
         override fun requestScope(scopes: List<String>) = Unit
         override fun reconnectFcm() = Unit
@@ -122,125 +138,106 @@ interface AppActions {
     }
 }
 
-@Composable
-fun FcmFixApp(viewModel: MainViewModel) {
-    val locale = LocalConfiguration.current.locales[0]
-    val language = remember(locale) { ReportLanguage(locale) }
-    LaunchedEffect(locale) { viewModel.onLanguageChanged(locale.toLanguageTag()) }
-    val connection by viewModel.connection.collectAsStateWithLifecycle()
-    val config by viewModel.config.collectAsStateWithLifecycle()
-    val apps by viewModel.apps.collectAsStateWithLifecycle()
-    val report by viewModel.report.collectAsStateWithLifecycle()
-    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
-    val scanning by viewModel.scanning.collectAsStateWithLifecycle()
-    val configError by viewModel.configError.collectAsStateWithLifecycle()
-    val export by viewModel.export.collectAsStateWithLifecycle()
-    val appListUnreadable by viewModel.appListUnreadable.collectAsStateWithLifecycle()
-    val snackbar = remember { SnackbarHostState() }
+sealed interface ExportState {
+    data object Idle : ExportState
 
-    // Re-check on return: pushes may have arrived, or notifications were turned on in settings.
-    LifecycleResumeEffect(viewModel) {
-        viewModel.refreshStatus()
-        onPauseOrDispose { }
-    }
-    LaunchedEffect(viewModel) {
-        viewModel.messages.collect { snackbar.showSnackbar(it) }
-    }
+    /** The report can include one app's notification state and logs; offer the allowed apps. */
+    data class ChooseApp(val apps: List<Pair<String, String>>) : ExportState
+    data class ChooseFormat(val packageName: String?) : ExportState
 
-    val state = AppUiState(connection, config, apps, report, refreshing, scanning, viewModel.versionName)
-    CompositionLocalProvider(
-        LocalIconSource provides viewModel.icons,
-        LocalRelativeTime provides { language.relativeTime(it) },
-    ) {
-        FcmFixScreen(state, viewModel, snackbar)
-    }
+    data object Running : ExportState
 
-    configError?.let { error ->
-        AlertDialog(
-            onDismissRequest = viewModel::dismissConfigError,
-            title = { Text(stringResource(R.string.config_error)) },
-            text = { Text(error) },
-            confirmButton = { TextButton(onClick = viewModel::dismissConfigError) { Text(stringResource(R.string.ok)) } },
-        )
-    }
-    if (appListUnreadable) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissAppListUnreadable,
-            title = { Text(stringResource(R.string.apps_unreadable)) },
-            text = { Text(stringResource(R.string.apps_permission_hint)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissAppListUnreadable) { Text(stringResource(R.string.ok)) } },
-        )
-    }
-    ExportDialogs(export, viewModel)
+    data class Failed(val message: String, val full: Boolean) : ExportState
+
+    data class Done(val file: File, val full: Boolean) : ExportState
 }
 
 @Composable
-private fun ExportDialogs(export: ExportState, viewModel: MainViewModel) {
+fun MessageDialog(title: String, message: String, dismiss: () -> Unit, show: Boolean = true) {
+    WindowDialog(show = show, title = title, summary = message, onDismissRequest = dismiss) {
+        DialogButtonBar(
+            negative = null,
+            positive = DialogButtonBarAction(stringResource(R.string.ok), onClick = dismiss),
+        )
+    }
+}
+
+@Composable
+fun ExportDialogs(
+    export: ExportState,
+    dismiss: () -> Unit,
+    selectApp: (String?) -> Unit,
+    selectFormat: (Boolean) -> Unit,
+    saveReport: (Uri?) -> Unit,
+) {
     val context = LocalContext.current
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) {
-        viewModel.saveReport(it)
-    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain"), saveReport)
+    val cancel = DialogButtonBarAction(stringResource(R.string.cancel), onClick = dismiss)
+    var lastChooseApp by remember { mutableStateOf<ExportState.ChooseApp?>(null) }
+    var lastChooseFormat by remember { mutableStateOf<ExportState.ChooseFormat?>(null) }
+    var lastFailed by remember { mutableStateOf<ExportState.Failed?>(null) }
+    var lastDone by remember { mutableStateOf<ExportState.Done?>(null) }
     when (export) {
-        ExportState.Idle -> Unit
-        is ExportState.ChooseApp -> AlertDialog(
-            onDismissRequest = viewModel::dismissExport,
-            title = { Text(stringResource(R.string.export_choose_app)) },
-            text = {
-                LazyColumn {
-                    item { ChoiceRow(stringResource(R.string.export_no_app)) { viewModel.export(null) } }
-                    items(export.apps) { (packageName, label) -> ChoiceRow(label) { viewModel.export(packageName) } }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.cancel)) } },
-        )
-        ExportState.Running -> AlertDialog(
-            onDismissRequest = {},
-            text = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Text(stringResource(R.string.export_running))
-                }
-            },
-            confirmButton = {},
-        )
-        is ExportState.Failed -> AlertDialog(
-            onDismissRequest = viewModel::dismissExport,
-            title = { Text(stringResource(R.string.export_failed)) },
-            text = { Text(export.message + "\n\n" + stringResource(R.string.export_root_hint)) },
-            confirmButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.ok)) } },
-        )
-        is ExportState.Done -> AlertDialog(
-            onDismissRequest = viewModel::dismissExport,
-            title = { Text(stringResource(R.string.export_done)) },
-            text = {
-                Text(stringResource(R.string.export_size, maxOf(1, export.file.length() / 1024)))
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        viewModel.dismissExport()
-                        save.launch(export.file.name)
-                    }) { Text(stringResource(R.string.save_file)) }
-                    TextButton(onClick = {
-                        viewModel.dismissExport()
-                        shareReport(context, export.file)
-                    }) { Text(stringResource(R.string.share)) }
-                }
-            },
-            dismissButton = { TextButton(onClick = viewModel::dismissExport) { Text(stringResource(R.string.close)) } },
+        is ExportState.ChooseApp -> lastChooseApp = export
+        is ExportState.ChooseFormat -> lastChooseFormat = export
+        is ExportState.Failed -> lastFailed = export
+        is ExportState.Done -> lastDone = export
+        ExportState.Idle, ExportState.Running -> Unit
+    }
+    lastChooseApp?.let { state ->
+        WindowListDialog(
+            show = export is ExportState.ChooseApp,
+            title = stringResource(R.string.export_choose_app),
+            items = listOf(ListDialogItem(text = stringResource(R.string.export_no_app))) +
+                state.apps.map { (_, label) -> ListDialogItem(text = label) },
+            onItemClick = { index -> selectApp(state.apps.getOrNull(index - 1)?.first) },
+            negative = cancel,
+            onDismissRequest = dismiss,
         )
     }
-}
-
-@Composable
-private fun ChoiceRow(text: String, onClick: () -> Unit) {
-    Text(
-        text,
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 12.dp),
-        style = MaterialTheme.typography.bodyLarge,
-    )
+    lastChooseFormat?.let {
+        WindowListDialog(
+            show = export is ExportState.ChooseFormat,
+            title = stringResource(R.string.export_report),
+            summary = stringResource(R.string.export_choice_hint),
+            items = listOf(
+                ListDialogItem(text = stringResource(R.string.export_public)),
+                ListDialogItem(text = stringResource(R.string.export_private)),
+            ),
+            onItemClick = { selectFormat(it == 1) },
+            negative = cancel,
+            onDismissRequest = dismiss,
+        )
+    }
+    WindowLoadingDialog(show = export is ExportState.Running, text = stringResource(R.string.export_running))
+    lastFailed?.let { state ->
+        MessageDialog(
+            title = stringResource(R.string.export_failed),
+            message = if (state.full) state.message + "\n\n" + stringResource(R.string.export_root_hint) else state.message,
+            dismiss = dismiss,
+            show = export is ExportState.Failed,
+        )
+    }
+    lastDone?.let { state ->
+        WindowListDialog(
+            show = export is ExportState.Done,
+            title = stringResource(R.string.export_done),
+            summary = stringResource(
+                if (state.full) R.string.export_size else R.string.export_public_size,
+                maxOf(1, state.file.length() / 1024),
+            ),
+            items = listOf(
+                ListDialogItem(text = stringResource(R.string.save_file)),
+                ListDialogItem(text = stringResource(R.string.share)),
+            ),
+            onItemClick = { index ->
+                dismiss()
+                if (index == 0) save.launch(state.file.name) else shareReport(context, state.file)
+            },
+            negative = DialogButtonBarAction(stringResource(R.string.close), onClick = dismiss),
+            onDismissRequest = dismiss,
+        )
+    }
 }
 
 private fun shareReport(context: Context, report: File) {
@@ -252,7 +249,7 @@ private fun shareReport(context: Context, report: File) {
     context.startActivity(Intent.createChooser(send, context.getString(R.string.share_report)))
 }
 
-/** The three tabs and the settings page; the start arguments let screenshot tests open any of them. */
+/** Tabs and settings. The start arguments let screenshot tests open any page. */
 @Composable
 fun FcmFixScreen(
     state: AppUiState,
@@ -265,6 +262,12 @@ fun FcmFixScreen(
     var appFilter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
     var settings by rememberSaveable { mutableStateOf(startInSettings) }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    var testPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    var hideBottomBar by remember { mutableStateOf(false) }
+    val tabState = rememberSaveableStateHolder()
+    LaunchedEffect(tab) {
+        if (tab != Tab.DIAGNOSTICS) hideBottomBar = false
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val copyLabel = stringResource(R.string.self_check)
@@ -286,71 +289,162 @@ fun FcmFixScreen(
         )
     }
 
-    if (settings) {
-        BackHandler { settings = false }
-        SettingsScreen(state, actions, nav, snackbar, onBack = { settings = false })
-        return
-    }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        // Each tab's top bar takes the status bar; the navigation bar takes the bottom.
-        contentWindowInsets = WindowInsets(0),
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            val attention = remember(state) { appItems(state).count { it.attention } }
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == Tab.STATUS,
-                    onClick = { tab = Tab.STATUS },
-                    icon = {
-                        Icon(
-                            painterResource(if (tab == Tab.STATUS) R.drawable.ic_nav_status_filled else R.drawable.ic_nav_status),
-                            contentDescription = null,
-                        )
-                    },
-                    label = { Text(stringResource(R.string.tab_status)) },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.APPS,
-                    onClick = { tab = Tab.APPS },
-                    icon = {
-                        BadgedBox(badge = { if (attention > 0) Badge { Text("$attention") } }) {
-                            Icon(painterResource(R.drawable.ic_nav_apps), contentDescription = null)
-                        }
-                    },
-                    label = { Text(stringResource(R.string.tab_apps)) },
-                )
-                NavigationBarItem(
-                    selected = tab == Tab.TIMELINE,
-                    onClick = { tab = Tab.TIMELINE },
-                    icon = { Icon(painterResource(R.drawable.ic_nav_timeline), contentDescription = null) },
-                    label = { Text(stringResource(R.string.tab_timeline)) },
-                )
+    BackHandler(enabled = settings) { settings = false }
+    AnimatedContent(
+        targetState = settings,
+        label = "settingsTransition",
+        transitionSpec = {
+            if (targetState) {
+                slideInHorizontally(tween(300, easing = COUIMoveEaseEasing)) { it } togetherWith
+                    (slideOutHorizontally(tween(300, easing = COUIMoveEaseEasing)) { -it / 4 } +
+                        fadeOut(tween(240, easing = COUIMoveEaseEasing), targetAlpha = 0.85f))
+            } else {
+                (slideInHorizontally(tween(280, easing = COUIMoveEaseEasing)) { -it / 4 } +
+                    fadeIn(tween(240, easing = COUIMoveEaseEasing), initialAlpha = 0.85f)) togetherWith
+                    slideOutHorizontally(tween(280, easing = COUIMoveEaseEasing)) { it }
             }
         },
-    ) { padding ->
-        val modifier = Modifier.padding(padding)
-        when (tab) {
-            Tab.STATUS -> StatusTab(
-                state, actions, nav, modifier,
-                onOpenApps = { selected ->
-                    appFilter = selected
-                    tab = Tab.APPS
-                },
+    ) { inSettings ->
+        if (inSettings) {
+            val config = state.config
+            SettingsScreen(
+                state = SettingsState(
+                    versionName = state.versionName,
+                    fcmAppCount = state.apps?.count { it.includeFcm },
+                    editable = config != null,
+                    keepNotifications = config?.keepNotifications == true,
+                    iceBox = config?.iceBox == true,
+                    adaptiveWifiHeartbeat = config?.adaptiveWifiHeartbeat == true,
+                    autoAllowFcm = config?.autoAllowFcm == true,
+                ),
+                snackbar = snackbar,
+                onKeepNotifications = actions::setKeepNotifications,
+                onIceBox = actions::setIceBox,
+                onAdaptiveWifiHeartbeat = actions::setAdaptiveWifiHeartbeat,
+                onAllowAll = actions::allowAllFcm,
+                onOpenUrl = nav::openUrl,
+                onBack = { settings = false },
             )
-            Tab.APPS -> AppsTab(
-                state, actions, nav, modifier,
-                filter = appFilter,
-                onFilterChange = { appFilter = it },
-            )
-            Tab.TIMELINE -> TimelineTab(state, actions, nav, modifier)
+        } else {
+            tabState.SaveableStateProvider("main") {
+                Scaffold(
+                    // Each tab's top bar takes the status bar; the navigation bar takes the bottom.
+                    contentWindowInsets = WindowInsets(0),
+                    snackbarHost = { SnackbarHost(snackbar) },
+                    bottomBar = {
+                        val attention = remember(state) { appItems(state).count { it.attention } }
+                        val density = LocalDensity.current
+                        val compact = LocalWindowInfo.current.containerSize.width < 350f * density.density * density.fontScale
+                        Box(Modifier.fillMaxWidth()) {
+                            AnimatedVisibility(
+                                visible = !hideBottomBar,
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                                enter = fadeIn(tween(200)),
+                                exit = fadeOut(tween(150)),
+                            ) {
+                                FloatingNavigationBarScrim(
+                                    color = COUITheme.colorScheme.backgroundWithCard,
+                                )
+                            }
+                            FloatingNavigationBar(visible = !hideBottomBar) {
+                                FloatingNavigationBarItem(
+                                    selected = tab == Tab.STATUS,
+                                    onClick = { tab = Tab.STATUS },
+                                    icon = ImageVector.vectorResource(R.drawable.ic_nav_status),
+                                    selectedIcon = ImageVector.vectorResource(R.drawable.ic_nav_status_filled),
+                                    label = stringResource(R.string.tab_status),
+                                )
+                                FloatingNavigationBarItem(
+                                    selected = tab == Tab.APPS,
+                                    onClick = { tab = Tab.APPS },
+                                    icon = ImageVector.vectorResource(R.drawable.ic_nav_apps),
+                                    selectedIcon = ImageVector.vectorResource(R.drawable.ic_nav_apps_filled),
+                                    label = stringResource(R.string.tab_apps),
+                                    badge = attention.takeIf { it > 0 },
+                                )
+                                FloatingNavigationBarItem(
+                                    selected = tab == Tab.TIMELINE,
+                                    onClick = { tab = Tab.TIMELINE },
+                                    icon = ImageVector.vectorResource(R.drawable.ic_nav_timeline),
+                                    selectedIcon = ImageVector.vectorResource(R.drawable.ic_nav_timeline_filled),
+                                    label = stringResource(R.string.tab_timeline),
+                                )
+                                FloatingNavigationBarItem(
+                                    selected = tab == Tab.DIAGNOSTICS,
+                                    onClick = { tab = Tab.DIAGNOSTICS },
+                                    icon = ImageVector.vectorResource(R.drawable.ic_nav_diagnostics),
+                                    selectedIcon = ImageVector.vectorResource(R.drawable.ic_nav_diagnostics_filled),
+                                    label = stringResource(if (compact) R.string.tab_tools else R.string.tab_diagnostics),
+                                )
+                            }
+                        }
+                    },
+                ) { padding ->
+                    val modifier = Modifier.fillMaxSize()
+                    val bottomBarPadding = padding.calculateBottomPadding()
+                    AnimatedContent(
+                        targetState = tab,
+                        label = "tabTransition",
+                        transitionSpec = {
+                            fadeIn(tween(180, easing = COUIEaseEasing)) togetherWith
+                                fadeOut(tween(120, easing = COUIEaseEasing))
+                        },
+                    ) { currentTab ->
+                        tabState.SaveableStateProvider(currentTab.name.lowercase(Locale.ROOT)) {
+                            when (currentTab) {
+                                Tab.STATUS -> StatusTab(
+                                    state, actions, nav, modifier,
+                                    bottomBarPadding = bottomBarPadding,
+                                    onOpenApps = { selected ->
+                                        appFilter = selected
+                                        tab = Tab.APPS
+                                    },
+                                )
+                                Tab.APPS -> AppsTab(
+                                    state, actions, nav, modifier,
+                                    bottomBarPadding = bottomBarPadding,
+                                    filter = appFilter,
+                                    onFilterChange = { appFilter = it },
+                                )
+                                Tab.TIMELINE -> TimelineTab(
+                                    state, actions, nav, modifier,
+                                    bottomBarPadding = bottomBarPadding,
+                                )
+                                Tab.DIAGNOSTICS -> DiagnosticsTab(
+                                    state, actions, modifier, testPackage,
+                                    bottomBarPadding = bottomBarPadding,
+                                    onOpenSettings = nav.openSettings,
+                                    onChoosingChange = { hideBottomBar = it },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
-    detail?.let { packageName ->
-        // Gone after a rescan if the app was uninstalled meanwhile.
-        val item = remember(state, packageName) { appItems(state).firstOrNull { it.app.packageName == packageName } }
-        if (item != null) AppDetailSheet(item, state, actions, nav, onDismiss = { detail = null })
+    val activeDetail = remember(state, detail) {
+        detail?.let { packageName -> appItems(state).firstOrNull { it.app.packageName == packageName } }
+    }
+    var lastDetail by remember { mutableStateOf<AppItem?>(null) }
+    if (activeDetail != null) lastDetail = activeDetail
+    val sheetItem = activeDetail ?: lastDetail
+    if (sheetItem != null) {
+        AppDetailSheet(
+            item = sheetItem,
+            state = state,
+            actions = actions,
+            nav = nav,
+            show = activeDetail != null,
+            onDismiss = { detail = null },
+            onTest = {
+                tabState.removeState("diagnostics")
+                testPackage = sheetItem.app.packageName
+                detail = null
+                tab = Tab.DIAGNOSTICS
+            },
+        )
     }
 }
 
@@ -366,20 +460,24 @@ class Navigation(
         when (action) {
             is RowAction.RequestScope -> actions.requestScope(action.scopes)
             is RowAction.AppDetails -> openApp(action.packageName)
-            RowAction.FcmDiagnostics -> start(
+            RowAction.FcmDiagnostics -> if (!actions.interceptDeviceAction()) start(
                 Intent(Intent.ACTION_VIEW).setComponent(
                     ComponentName("com.google.android.gms", "com.google.android.gms.gcm.GcmDiagnostics"),
                 ),
                 context.getString(R.string.diagnostics_unavailable),
             )
             RowAction.ReconnectFcm -> actions.reconnectFcm()
+            RowAction.Rescan -> actions.rescan()
         }
     }
 
-    fun openAppSettings(packageName: String) = start(
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
-        context.getString(R.string.app_settings_unavailable),
-    )
+    fun openAppSettings(packageName: String) {
+        if (actions.interceptDeviceAction()) return
+        start(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+            context.getString(R.string.app_settings_unavailable),
+        )
+    }
 
     fun openUrl(url: String) = start(Intent(Intent.ACTION_VIEW, url.toUri()), context.getString(R.string.link_unavailable))
 
@@ -394,33 +492,50 @@ class Navigation(
     }
 }
 
-/** A tab's own top bar; the outer scaffold only adds the navigation bar. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Each tab owns its status bar inset and collapsible header; the outer scaffold owns the floating bottom bar. */
 @Composable
 fun TabScaffold(
-    title: @Composable () -> Unit,
+    title: String,
     modifier: Modifier = Modifier,
-    scrollBehavior: TopAppBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+    largeTitle: Boolean = true,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    content: @Composable (androidx.compose.foundation.layout.PaddingValues) -> Unit,
+    search: (@Composable () -> Unit)? = null,
+    content: @Composable (PaddingValues, ScrollBehavior) -> Unit,
 ) {
+    val scrollBehavior = COUIScrollBehavior()
     Scaffold(
-        modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = Color.Transparent,
+        modifier = modifier,
         contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
-                title = title,
-                navigationIcon = navigationIcon,
-                actions = actions,
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-            )
+            if (search == null) {
+                if (largeTitle) {
+                    TopAppBar(
+                        title = title,
+                        largeTitle = title,
+                        navigationIcon = navigationIcon,
+                        actions = actions,
+                        scrollBehavior = scrollBehavior,
+                    )
+                } else {
+                    SmallTopAppBar(
+                        title = title,
+                        navigationIcon = navigationIcon,
+                        actions = actions,
+                        scrollBehavior = scrollBehavior,
+                    )
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    navigationIcon()
+                    Box(Modifier.weight(1f).padding(start = 6.dp)) { search() }
+                    actions()
+                }
+            }
         },
-        content = content,
+        content = { padding -> content(padding, scrollBehavior) },
     )
 }

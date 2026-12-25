@@ -18,6 +18,11 @@ import com.kooritea.fcmfix.util.XposedUtils;
 import static com.kooritea.fcmfix.xposed.OplusHooks.runHook;
 
 public class BroadcastFix extends XposedModule {
+    private static volatile boolean entryHookActive;
+
+    static boolean isEntryHookActive() {
+        return entryHookActive;
+    }
 
     public BroadcastFix(ClassLoader classLoader) {
         super(classLoader);
@@ -67,6 +72,7 @@ public class BroadcastFix extends XposedModule {
             if (hookCount > 0) break;
         }
         if (hookCount == 0) throw new NoSuchMethodError("broadcastIntentWithFeature(Intent)");
+        entryHookActive = true;
         printLog("broadcast entry hooks active: " + hookCount);
     }
 
@@ -177,6 +183,9 @@ public class BroadcastFix extends XposedModule {
                 if (entry) param.addFinallyAction(FcmTrust.enter(null, -1));
                 try {
                     Intent intent = param.args[intentIndex] instanceof Intent ? (Intent) param.args[intentIndex] : null;
+                    if (entry && intent != null) {
+                        OplusGoogleServiceFix.clearGoogleRestrictBroadcastIfNeeded(intent);
+                    }
                     String target = explicitTarget(intent);
                     boolean allowed = isBootComplete && targetIsAllow(target);
                     int callerUid = android.os.Binder.getCallingUid();

@@ -1,6 +1,7 @@
 package com.kooritea.fcmfix.ui.model
 
 import com.kooritea.fcmfix.util.SelfCheck
+import com.kooritea.fcmfix.util.ConfigSnapshot
 import com.kooritea.fcmfix.util.SelfCheck.EventKind
 import com.kooritea.fcmfix.util.SelfCheck.Level
 import com.kooritea.fcmfix.util.SelfCheck.Verdict
@@ -18,6 +19,7 @@ sealed interface RowAction {
     data class AppDetails(val packageName: String) : RowAction
     data object FcmDiagnostics : RowAction
     data object ReconnectFcm : RowAction
+    data object Rescan : RowAction
 }
 
 data class Row(
@@ -51,7 +53,7 @@ data class ModuleInfo(
 )
 
 /** The module app's own copy of the config, to compare with what system_server loaded. */
-data class LocalConfig(val manualCount: Int, val autoAllow: Boolean)
+data class LocalConfig(val manualCount: Int, val autoAllow: Boolean, val digest: String? = null)
 
 /** What the report needs besides the status answer. */
 class ReportEnv(
@@ -162,7 +164,7 @@ class StatusReport private constructor(
         return parts.joinToString(" · ")
     }
 
-    fun toText(time: Date = Date()): String {
+    fun toText(time: Date = Date(status.sampledAt.takeIf { it > 0 } ?: env.now)): String {
         val text = StringBuilder(t("FCMFix 自查 ", "FCMFix self-check "))
             .append(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(time))
         for (row in rows) {
@@ -339,24 +341,44 @@ class StatusReport private constructor(
 
         private fun addConfigRows() {
             env.localConfig?.let { local ->
-                add(
-                    t("配置同步", "Configuration sync"), checks.configSync(
-                        status.configLoaded, status.manualCount, status.autoAllow, local.manualCount, local.autoAllow,
-                    ),
+                val basic = checks.configSync(
+                    status.configLoaded, status.manualCount, status.autoAllow, local.manualCount, local.autoAllow,
                 )
+                val verdict = when {
+                    basic.level != Level.OK -> basic
+                    status.configDigest == null || local.digest == null -> Verdict(
+                        Level.INFO, t("仅核对了手动放行数量和自动开关", "Only the manual count and auto-allow switch were checked"),
+                        t("更新模块并重启后可核对完整配置", "Update and reboot to verify all settings."),
+                    )
+                    status.configDigest != local.digest -> Verdict(
+                        Level.WARN, t("放行名单、排除名单或选项尚未同步", "App lists or options are out of sync"),
+                        t("稍后刷新，若持续不一致请重新保存配置", "Refresh shortly. Save the configuration again if this persists."),
+                    )
+                    else -> basic
+                }
+                add(t("配置同步", "Configuration sync"), verdict)
             }
             if (status.autoAllow) {
-                if (status.fcmPackages < 0) {
-                    add(Level.WARN, t("自动放行", "Automatic allow"), t("已开启，系统框架还没有完成应用扫描", "Enabled; the system framework is still scanning apps"), t("稍后再查一次；一直如此请重启手机", "Check again shortly. Reboot if this persists."))
-                } else {
-                    add(Level.INFO, t("自动放行", "Automatic allow"), t("已开启，系统框架识别到 ${status.fcmPackages} 个包含 FCM 的应用", "Enabled; the system framework found ${status.fcmPackages} FCM apps"), null)
-                }
+                val failed = status.scanState == ConfigSnapshot.SCAN_FAILED
+                val running = status.scanState == ConfigSnapshot.SCAN_RUNNING
+                val known = status.fcmPackages >= 0
+                val action = if (env.sdkInt >= 34 && status.scanState >= 0 && !running) RowAction.Rescan else null
+                val detail = when {
+                    failed -> t("扫描失败", "App scan failed")
+                    running -> t("正在扫描或等待重试", "Scanning or waiting to retry")
+                    !known -> t("尚未完成应用扫描", "App scan pending")
+                    else -> t("已识别 ${status.fcmPackages} 个 FCM 应用", "${status.fcmPackages} FCM apps detected")
+                } + if (known && (failed || running)) t("，沿用上次结果", ". Using previous results.") else ""
+                val hint = if (action != null) t("点此重新扫描", "Tap to rescan apps.")
+                    else if (!known || running) t("稍后刷新查看结果", "Refresh shortly to check progress.") else null
+                add(if (failed) Level.WARN else Level.INFO, t("自动放行", "Automatic allow"), detail, hint, action)
             }
         }
 
         /** Problems first, each group by the most recent push. */
         private fun addAppRows() {
             val apps = status.apps ?: return
+            if (status.truncated) note(t("自查仅显示前 ${apps.size} 个应用，其他应用仍按配置放行", "Showing the first ${apps.size} apps. Other apps still follow the allowlist."))
             section(t("放行的应用（${apps.size}）", "Allowed apps (${apps.size})"))
             if (apps.isEmpty()) {
                 add(Level.WARN, t("还没有放行任何应用", "No apps allowed yet"), t("在“应用”页放行需要推送的应用，或开启“自动放行包含 FCM 的应用”", "Allow apps on the Apps tab, or enable automatic allow for FCM apps."), null)
@@ -369,14 +391,23 @@ class StatusReport private constructor(
                 val verdict = AppVerdict.of(app, language)
                 var label = env.label(name)
                 if (app.auto) label += t("（自动）", " (auto)")
-                val pushes = if (app.lastPush == 0L) t("开机以来还没有收到推送", "No pushes received since boot")
-                else t("${env.relativeTime(app.lastPush)}收到推送 · 开机以来 ${app.pushCount} 次", "Push received ${env.relativeTime(app.lastPush)} · ${app.pushCount} since boot")
+                fun attempts(last: Long, count: Long) = if (last == 0L) t("开机以来未观察到投递", "No delivery attempts observed since boot")
+                    else t("${env.relativeTime(last)}检测到 GMS 发起投递 · 开机以来 $count 次", "GMS delivery attempt ${env.relativeTime(last)} · $count since boot")
+                val pushes = attempts(app.lastPush, app.pushCount)
                 val process = when {
                     app.running -> t("运行中", "Running")
                     app.stopped -> t("已停止，推送时由模块拉起", "Stopped; the module wakes it for a push")
                     else -> t("未运行", "Not running")
                 }
-                val detail = (verdict.text?.let { it + "\n" } ?: "") + pushes + " · " + process
+                val detail = buildString {
+                    verdict.text?.let { appendLine(it) }
+                    if (app.profiles.size > 1) append(t("主应用 · ", "Primary · "))
+                    append(pushes).append(" · ").append(process)
+                    for (profile in app.profiles.drop(1)) {
+                        append(t("\n分身 #", "\nClone #")).append(profile.user).append(" · ")
+                        append(attempts(profile.lastPush, profile.pushCount))
+                    }
+                }
                 // Only a fully disabled app counts in the summary; a muted channel is often deliberate.
                 val row = Row(
                     RowKind.CHECK, page, verdict.level, label, detail, verdict.hint, RowAction.AppDetails(name),
@@ -393,7 +424,7 @@ class StatusReport private constructor(
                 section(t("正常（${normal.size}）", "Normal (${normal.size})"))
                 rows += normal.sortedWith(order).map { it.first }
             }
-            note(t("“收到推送”表示 GMS 已把消息交给该应用。收到了推送却没有弹出通知，问题通常在应用自己的通知设置或应用本身", "“Push received” means GMS delivered the message to the app. If no notification appears, check the app and its notification settings."))
+            note(t("记录的是 GMS 发起的投递。应用处理结果和通知显示情况需另行确认。", "Counts reflect GMS delivery attempts. Check app processing and notification display separately."))
         }
 
         /** One row per event, newest first, under a section for each day. */
@@ -408,16 +439,16 @@ class StatusReport private constructor(
             note(t("FCM 断线前后的熄屏、深度 Doze 和网络切换可用于关联排查，但不能单独确定原因。“重连”只表示两次采样看到的连接不同，不能证明中间没有断线或推送延迟；设备休眠时不采样", "Screen state, deep Doze and network changes help correlate events, but do not prove the cause. “Reconnected” means two samples saw different connections; there may have been a disconnection or push delay in between. Sampling pauses while the device sleeps."))
             var day: String? = null
             for (line in timeline.lines) {
-                // "MM-dd HH:mm:ss text"
-                val stamped = line.length > 15 && line[5] == ' ' && line[14] == ' '
+                val timeEnd = line.indexOf(' ', startIndex = 6)
+                val stamped = (timeEnd == 14 || timeEnd == 18) && line[5] == ' '
                 val lineDay = if (stamped) line.substring(0, 5) else ""
                 if (lineDay != day) {
                     day = lineDay
                     section(if (stamped) dayLabel(lineDay, language) else t("其他", "Other"))
                 }
-                val text = if (stamped) line.substring(15) else line
+                val text = if (stamped) line.substring(timeEnd + 1) else line
                 rows += Row(
-                    RowKind.EVENT, page, Level.INFO, if (stamped) line.substring(6, 14) else "", language.wire(text).orEmpty(),
+                    RowKind.EVENT, page, Level.INFO, if (stamped) line.substring(6, timeEnd) else "", language.wire(text).orEmpty(),
                     eventKind = SelfCheck.eventKind(text),
                 )
             }

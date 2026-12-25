@@ -2,14 +2,22 @@ package com.kooritea.fcmfix.xposed;
 
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.SystemClock;
 
 import com.kooritea.fcmfix.libxposed.XC_MethodHook;
 import com.kooritea.fcmfix.libxposed.XposedBridge;
 import com.kooritea.fcmfix.libxposed.XposedHelpers;
 import com.kooritea.fcmfix.util.GoogleNetworkCompat;
+import com.kooritea.fcmfix.util.GoogleUidCache;
 import com.kooritea.fcmfix.util.NightNetworkWhitelist;
 
 import java.lang.reflect.Method;
+import java.util.List;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
+import java.util.function.IntUnaryOperator;
 
 import static com.kooritea.fcmfix.xposed.OplusHooks.runHook;
 
@@ -31,19 +39,133 @@ public class OplusBatteryNetworkFix extends XposedModule {
     private static final String APP_NET_CONTROL_MANAGER = "android.nwpower.OAppNetControlManager";
     private static final int POLICY_REJECT_ALL = 4;
     private static final int POLICY_NONE = 0;
-    private static final String[] GOOGLE_NETWORK_PACKAGES = new String[]{
-            "com.google.android.gms",
-            "com.google.android.gsf",
-            "com.android.vending",
-            "com.google.android.configupdater"
-    };
+    private static final long[] RELEASE_RETRY_DELAYS_MS = new long[]{1_000L, 3_000L, 10_000L};
+    private static final GoogleUidCache GOOGLE_UID_CACHE = new GoogleUidCache(
+            GoogleUidCache.DEFAULT_PARTIAL_TTL_MS, GoogleUidCache.DEFAULT_PARTIAL_TTL_MS);
+    private static final ScheduledThreadPoolExecutor RELEASE_EXECUTOR =
+            new ScheduledThreadPoolExecutor(1, action -> {
+                Thread thread = new Thread(action, "FCMFix-battery-release");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private static final AtomicBoolean RELEASE_SCHEDULED = new AtomicBoolean();
+    private static volatile OplusBatteryNetworkFix instance;
+
+    static {
+        RELEASE_EXECUTOR.setRemoveOnCancelPolicy(true);
+        RELEASE_EXECUTOR.setKeepAliveTime(30, TimeUnit.SECONDS);
+        RELEASE_EXECUTOR.allowCoreThreadTimeOut(true);
+    }
+
+    static final class ReleaseResult {
+        final int verified;
+        final int released;
+        final int stillRestricted;
+
+        ReleaseResult(int verified, int released, int stillRestricted) {
+            this.verified = verified;
+            this.released = released;
+            this.stillRestricted = stillRestricted;
+        }
+    }
 
     public OplusBatteryNetworkFix(ClassLoader classLoader) {
         super(classLoader);
+        instance = this;
         runHook("Oplus Battery GMS network policy", this::startHookGoogleNetworkPolicy);
         runHook("Oplus Battery Google restrict broadcast", this::startHookGoogleRestrictBroadcast);
         runHook("Oplus Battery GMS user-change flag", this::startHookIgnoredUserChange);
         runHook("Oplus Battery deep-sleep network whitelist", this::startHookDeepSleepNetworkWhitelist);
+    }
+
+    static void onBatteryContextReady() {
+        OplusBatteryNetworkFix active = instance;
+        if (active == null || !RELEASE_SCHEDULED.compareAndSet(false, true)) return;
+        active.scheduleStartupRelease(0);
+    }
+
+    private void scheduleStartupRelease(int attempt) {
+        if (attempt >= RELEASE_RETRY_DELAYS_MS.length) return;
+        long delayMs = RELEASE_RETRY_DELAYS_MS[attempt];
+        RELEASE_EXECUTOR.schedule(() -> {
+            if (!releaseExistingRestrictions() && attempt + 1 < RELEASE_RETRY_DELAYS_MS.length) {
+                scheduleStartupRelease(attempt + 1);
+            }
+        }, delayMs, TimeUnit.MILLISECONDS);
+    }
+
+    private boolean releaseExistingRestrictions() {
+        if (context == null) return false;
+        if (!batteryIgnoresGmsUserSet()) {
+            logOnce("Oplus Battery startup release skipped (IgnoreGmsUserSet=false)");
+            return true;
+        }
+        try {
+            Class<?> managerClass = XposedHelpers.findClassIfExists(NETWORK_CONTROL_MANAGER, classLoader);
+            if (managerClass == null) return true;
+            Object manager = XposedHelpers.callStaticMethod(managerClass, "getOplusNetworkingControlManager");
+            if (manager == null) return false;
+            PackageManager pm = context.getPackageManager();
+            ReleaseResult result = releaseStalePolicies(
+                    GoogleUidCache.PACKAGES,
+                    name -> lookupUid(pm, name),
+                    uid -> readPolicy(manager, uid),
+                    (uid, policy) -> writePolicy(manager, uid, policy));
+            if (result.verified + result.released + result.stillRestricted == 0) {
+                return false;
+            }
+            printLog("Oplus Battery startup Google policy check: verified=" + result.verified
+                    + ", released=" + result.released
+                    + ", stillRestricted=" + result.stillRestricted,
+                    result.released > 0 || result.stillRestricted > 0);
+            return true;
+        } catch (Throwable error) {
+            logOnce("Oplus Battery startup policy check failed: " + error);
+            return false;
+        }
+    }
+
+    static ReleaseResult releaseStalePolicies(List<String> packages,
+                                              GoogleUidCache.UidLookup uidLookup,
+                                              IntUnaryOperator getPolicy,
+                                              BiConsumer<Integer, Integer> setPolicy) {
+        int verified = 0;
+        int released = 0;
+        int stillRestricted = 0;
+        for (String name : packages) {
+            int uid = uidLookup.getPackageUid(name);
+            if (uid < 0) continue;
+            int policy = getPolicy.applyAsInt(uid);
+            if (policy == POLICY_REJECT_ALL) {
+                setPolicy.accept(uid, POLICY_NONE);
+                int after = getPolicy.applyAsInt(uid);
+                if (after == POLICY_NONE) {
+                    released++;
+                } else if (after == POLICY_REJECT_ALL) {
+                    stillRestricted++;
+                }
+            } else if (policy == POLICY_NONE) {
+                verified++;
+            }
+        }
+        return new ReleaseResult(verified, released, stillRestricted);
+    }
+
+    private static int readPolicy(Object manager, int uid) {
+        Object policy = XposedHelpers.callMethod(manager, "getUidPolicy", uid);
+        return policy instanceof Integer ? (Integer) policy : -1;
+    }
+
+    private static void writePolicy(Object manager, int uid, int policy) {
+        XposedHelpers.callMethod(manager, "setUidPolicy", uid, policy);
+    }
+
+    private static int lookupUid(PackageManager pm, String packageName) {
+        try {
+            return pm.getPackageUid(packageName, 0);
+        } catch (PackageManager.NameNotFoundException ignored) {
+            return -1;
+        }
     }
 
     /**
@@ -68,7 +190,7 @@ public class OplusBatteryNetworkFix extends XposedModule {
                             || !(param.args[0] instanceof java.util.List) || context == null) return;
                     int uid;
                     try {
-                        uid = context.getPackageManager().getPackageUid(GOOGLE_NETWORK_PACKAGES[0], 0);
+                        uid = context.getPackageManager().getPackageUid(GoogleUidCache.GMS_PACKAGE, 0);
                     } catch (PackageManager.NameNotFoundException e) {
                         return;
                     }
@@ -224,14 +346,7 @@ public class OplusBatteryNetworkFix extends XposedModule {
         }
 
         PackageManager packageManager = context.getPackageManager();
-        for (String packageName : GOOGLE_NETWORK_PACKAGES) {
-            try {
-                if (packageManager.getPackageUid(packageName, 0) == uid) {
-                    return true;
-                }
-            } catch (PackageManager.NameNotFoundException ignored) {
-            }
-        }
-        return false;
+        return GOOGLE_UID_CACHE.isGoogleNetworkUid(
+                uid, name -> lookupUid(packageManager, name), SystemClock.elapsedRealtime());
     }
 }
